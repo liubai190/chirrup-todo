@@ -142,7 +142,11 @@ keyPassword=******
 
 ## 下载
 
-已发布的安装包见 [Releases](https://github.com/liubai190/epaper-todo/releases)：当前为 `v0.0.39`，`minSdk 26`（Android 8.0）起。
+已发布的安装包见 [Releases](https://github.com/liubai190/epaper-todo/releases)：当前为 `v0.0.39`。
+
+- 文件名：`epaper-todo-0.0.39.apk`，直接装 `minSdk 26`（Android 8.0）及以上的机器
+- 应用 ID 与 v0.0.17 一致，可直接覆盖升级，原有待办与配置保留
+- 仓库不存 APK（`.gitignore` 已排除），安装包只走 Release 附件，避免仓库膨胀
 
 ## 已知问题
 
