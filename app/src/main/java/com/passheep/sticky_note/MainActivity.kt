@@ -47,6 +47,8 @@ class MainActivity : ComponentActivity() {
             val currentIntentVersion = intentVersion
             val viewModel = activityViewModel
             val uiState = viewModel.uiState.collectAsStateWithLifecycle().value
+            val voiceState = viewModel.voiceState.collectAsStateWithLifecycle().value
+            val voiceLogSummary = viewModel.voiceLogSummary.collectAsStateWithLifecycle().value
             val navController = rememberNavController()
             val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
                 ?: AppRoute.TODOS.route
@@ -118,16 +120,6 @@ class MainActivity : ComponentActivity() {
                     uiState = uiState,
                     onPageEntered = viewModel::onPageEntered,
                     onFilterChange = viewModel::updateFilter,
-                    onQuickTitleChange = viewModel::updateQuickTitle,
-                    onQuickDescriptionChange = viewModel::updateQuickDescription,
-                    onQuickDueDateChange = viewModel::updateQuickDueDate,
-                    onQuickDueTimeChange = viewModel::updateQuickDueTimeText,
-                    onQuickPriorityChange = viewModel::updateQuickPriority,
-                    onQuickRepeatTypeChange = viewModel::updateQuickRepeatType,
-                    onQuickRepeatWeekdayChange = viewModel::updateQuickRepeatWeekday,
-                    onQuickRepeatMonthChange = viewModel::updateQuickRepeatMonth,
-                    onQuickRepeatDayChange = viewModel::updateQuickRepeatDay,
-                    onQuickSubmit = viewModel::submitQuickTodo,
                     onOpenQuickEditor = viewModel::openQuickEditor,
                     onOpenTodo = viewModel::openTodoEditor,
                     onDismissEditor = viewModel::dismissTodoEditor,
@@ -135,7 +127,6 @@ class MainActivity : ComponentActivity() {
                     onSaveEditor = viewModel::saveTodoEditor,
                     onToggleTodo = viewModel::toggleTodo,
                     onDeleteTodo = viewModel::deleteTodo,
-                    onRefreshTodos = viewModel::refreshTodosManually,
                     onSetPlatformEnabled = viewModel::setPlatformEnabled,
                     onCommitPlatformUrl = viewModel::commitPlatformUrl,
                     onCommitApiKey = viewModel::commitApiKey,
@@ -144,10 +135,23 @@ class MainActivity : ComponentActivity() {
                     onSetWidgetThemeMode = viewModel::setWidgetThemeMode,
                     onSetWidgetTransparency = viewModel::setWidgetTransparency,
                     onSetWidgetColorfulTextEnabled = viewModel::setWidgetColorfulTextEnabled,
-                    onSetQuickTodoDefaultTodayEnabled = viewModel::setQuickTodoDefaultTodayEnabled,
+                    onSetTodoTextSize = viewModel::setTodoTextSize,
                     onTestPlatformConnection = viewModel::testPlatformConnection,
                     onRefreshDevices = viewModel::refreshDevicesManually,
                     onSelectDevice = viewModel::selectDevice,
+                    voiceState = voiceState,
+                    voiceAmplitude = viewModel.voiceAmplitude,
+                    voiceLogSummary = voiceLogSummary,
+                    onVoicePress = viewModel::onVoicePress,
+                    onVoiceRelease = viewModel::onVoiceRelease,
+                    onVoiceDismiss = viewModel::dismissVoicePreview,
+                    onVoiceSave = viewModel::saveVoiceTitle,
+                    onSetDeepseekApiKey = viewModel::setDeepseekApiKey,
+                    onSetVoiceFastMode = viewModel::setVoiceFastMode,
+                    onSetVoiceLogEnabled = viewModel::setVoiceLogEnabled,
+                    onExportVoiceLog = viewModel::exportVoiceLog,
+                    onTestDeepseekKey = viewModel::checkDeepseekKey,
+                    onClearDeepseekTest = viewModel::clearDeepseekTest,
                 )
             }
         }

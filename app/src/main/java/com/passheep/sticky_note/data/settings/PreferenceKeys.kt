@@ -19,7 +19,10 @@ object PreferenceKeys {
     val WidgetThemeMode = stringPreferencesKey("widget_theme_mode")
     val WidgetTransparency = floatPreferencesKey("widget_transparency")
     val WidgetColorfulTextEnabled = booleanPreferencesKey("widget_colorful_text_enabled")
+    val TodoTextSize = stringPreferencesKey("todo_text_size")
+    val DeepseekApiKey = stringPreferencesKey("deepseek_api_key")
+    val VoiceFastMode = booleanPreferencesKey("voice_fast_mode")
+    val VoiceLogEnabled = booleanPreferencesKey("voice_log_enabled")
     val DefaultPushType = stringPreferencesKey("default_push_type")
     val DefaultPushPageId = intPreferencesKey("default_push_page_id")
-    val QuickTodoDefaultTodayEnabled = booleanPreferencesKey("quick_todo_default_today_enabled")
 }

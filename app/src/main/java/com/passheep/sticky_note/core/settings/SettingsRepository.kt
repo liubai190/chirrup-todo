@@ -16,7 +16,10 @@ interface SettingsRepository {
     suspend fun updateWidgetThemeMode(value: ThemeMode)
     suspend fun updateWidgetTransparency(value: Float)
     suspend fun updateWidgetColorfulTextEnabled(value: Boolean)
+    suspend fun updateTodoTextSize(value: TodoTextSize)
+    suspend fun updateDeepseekApiKey(value: String)
+    suspend fun updateVoiceFastMode(value: Boolean)
+    suspend fun updateVoiceLogEnabled(value: Boolean)
     suspend fun updateDefaultPushType(value: PushType)
     suspend fun updateDefaultPushPageId(value: Int)
-    suspend fun updateQuickTodoDefaultTodayEnabled(value: Boolean)
 }

@@ -44,7 +44,7 @@ class TodoImageRenderer @Inject constructor(
         }
 
         var y = 56f
-        canvas.drawText("智能便利贴", 36f, y, titlePaint)
+        canvas.drawText("极趣待办", 36f, y, titlePaint)
         y += 36f
         canvas.drawLine(36f, y, width - 36f, y, dividerPaint)
         y += 34f

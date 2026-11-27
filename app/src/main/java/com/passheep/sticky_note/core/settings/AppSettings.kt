@@ -14,15 +14,28 @@ data class AppSettings(
     val widgetThemeMode: ThemeMode = ThemeMode.SYSTEM,
     val widgetTransparency: Float = 0.18f,
     val widgetColorfulTextEnabled: Boolean = true,
+    val todoTextSize: TodoTextSize = TodoTextSize.AUTO,
     val defaultPushType: PushType = PushType.STRUCTURED_TEXT,
     val defaultPushPageId: Int = 1,
-    val quickTodoDefaultTodayEnabled: Boolean = false,
+    // 语音输入：DeepSeek 密钥单独一份，和接入平台的密钥互不相干
+    val deepseekApiKey: String = "",
+    // 极速版：说完直接进待办，不弹确认面板
+    val voiceFastMode: Boolean = false,
+    // 测试版语料收集：把录音和转写结果留在本机，攒够了一键导出
+    val voiceLogEnabled: Boolean = true,
 )
 
 enum class ThemeMode {
     SYSTEM,
     LIGHT,
     DARK,
+}
+
+/** 待办列表字号：小 / 大 / 自适应（按标题长度自动缩放） */
+enum class TodoTextSize {
+    SMALL,
+    LARGE,
+    AUTO,
 }
 
 enum class PushType {

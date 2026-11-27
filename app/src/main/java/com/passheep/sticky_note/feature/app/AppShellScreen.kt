@@ -5,16 +5,28 @@
 
 package com.passheep.sticky_note.feature.app
 
+import android.Manifest
 import android.app.AlarmManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -35,12 +47,15 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,17 +64,20 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DateRange
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.DoneAll
+import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Info
-import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DropdownMenu
@@ -70,9 +88,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.ModalDrawerSheet
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -90,20 +105,30 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
@@ -117,7 +142,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -125,15 +151,19 @@ import com.passheep.sticky_note.core.model.Device
 import com.passheep.sticky_note.core.model.RepeatType
 import com.passheep.sticky_note.core.model.Todo
 import com.passheep.sticky_note.core.settings.ThemeMode
+import com.passheep.sticky_note.core.settings.TodoTextSize
+import com.passheep.sticky_note.voice.VoiceLogStore
+import com.passheep.sticky_note.voice.VoiceUiState
 import com.passheep.sticky_note.widget.requestPinStickyNoteWidget
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 
-private val TodoPendingColor = Color(0xFFB45309)
+private val TodoPendingColor = Color(0xFF000000)
 private val TodoCompletedColor = Color(0xFF047857)
 private val TimeOptions = buildList {
     for (hour in 0..23) {
@@ -159,6 +189,18 @@ private val PanelBorder: Color
 private val PanelBorderStrong: Color
     @Composable get() = if (isPanelDarkTheme()) MaterialTheme.colorScheme.outline.copy(alpha = 0.62f) else Color(0xFFD1D5DB)
 
+/** 语音波形：浅色主题下用深灰，深色主题下反过来 */
+private val VoiceWaveColor: Color
+    @Composable get() = if (isPanelDarkTheme()) Color(0xFFE4E4E7) else Color(0xFF52525B)
+
+/** 密钥测试通过：浅色底用深绿，深色底用亮绿，两边都看得清 */
+private val DeepseekOkGreen: Color
+    @Composable get() = if (isPanelDarkTheme()) Color(0xFF6EE7A8) else Color(0xFF1B7F4B)
+
+/** 待办行分隔虚线：直接中性灰，比边框色明显 */
+private val TodoDividerColor: Color
+    @Composable get() = if (isPanelDarkTheme()) MaterialTheme.colorScheme.outline.copy(alpha = 0.85f) else Color(0xFF9E9E9E)
+
 @Composable
 fun StickyNoteAppShell(
     navController: NavHostController,
@@ -166,16 +208,6 @@ fun StickyNoteAppShell(
     uiState: AppUiState,
     onPageEntered: (String) -> Unit,
     onFilterChange: (TodoFilter) -> Unit,
-    onQuickTitleChange: (String) -> Unit,
-    onQuickDescriptionChange: (String) -> Unit,
-    onQuickDueDateChange: (LocalDate?) -> Unit,
-    onQuickDueTimeChange: (String) -> Unit,
-    onQuickPriorityChange: (Int) -> Unit,
-    onQuickRepeatTypeChange: (RepeatType?) -> Unit,
-    onQuickRepeatWeekdayChange: (Int?) -> Unit,
-    onQuickRepeatMonthChange: (Int?) -> Unit,
-    onQuickRepeatDayChange: (Int?) -> Unit,
-    onQuickSubmit: () -> Unit,
     onOpenQuickEditor: () -> Unit,
     onOpenTodo: (Todo) -> Unit,
     onDismissEditor: () -> Unit,
@@ -183,7 +215,6 @@ fun StickyNoteAppShell(
     onSaveEditor: () -> Unit,
     onToggleTodo: (Todo) -> Unit,
     onDeleteTodo: (Todo) -> Unit,
-    onRefreshTodos: () -> Unit,
     onSetPlatformEnabled: (Boolean) -> Unit,
     onCommitPlatformUrl: (String) -> Unit,
     onCommitApiKey: (String) -> Unit,
@@ -192,221 +223,128 @@ fun StickyNoteAppShell(
     onSetWidgetThemeMode: (ThemeMode) -> Unit,
     onSetWidgetTransparency: (Float) -> Unit,
     onSetWidgetColorfulTextEnabled: (Boolean) -> Unit,
-    onSetQuickTodoDefaultTodayEnabled: (Boolean) -> Unit,
+    onSetTodoTextSize: (TodoTextSize) -> Unit,
     onTestPlatformConnection: (String, String) -> Unit,
     onRefreshDevices: () -> Unit,
     onSelectDevice: (String) -> Unit,
+    voiceState: VoiceUiState,
+    voiceAmplitude: StateFlow<Float>,
+    voiceLogSummary: VoiceLogStore.Summary,
+    onVoicePress: () -> Unit,
+    onVoiceRelease: () -> Unit,
+    onVoiceDismiss: () -> Unit,
+    onVoiceSave: (String) -> Unit,
+    onSetDeepseekApiKey: (String) -> Unit,
+    onSetVoiceFastMode: (Boolean) -> Unit,
+    onSetVoiceLogEnabled: (Boolean) -> Unit,
+    onExportVoiceLog: () -> Unit,
+    onTestDeepseekKey: (String) -> Unit,
+    onClearDeepseekTest: () -> Unit,
 ) {
-    val drawerState = androidx.compose.material3.rememberDrawerState(
-        initialValue = androidx.compose.material3.DrawerValue.Closed,
-    )
-    val scope = rememberCoroutineScope()
-
     LaunchedEffect(currentRoute) {
         onPageEntered(currentRoute)
     }
 
-    ModalNavigationDrawer(
-        drawerState = drawerState,
-        drawerContent = {
-            ModalDrawerSheet(
-                drawerContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(20.dp),
-                ) {
-                    Text(
-                        text = "智能便利贴",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                DrawerItem(
-                    selected = currentRoute == AppRoute.TODOS.route,
-                    label = "待办清单",
-                    icon = Icons.AutoMirrored.Rounded.ViewList,
-                    showDot = false,
-                    onClick = {
-                        scope.launch {
-                            drawerState.close()
-                            navController.navigateSingleTop(AppRoute.TODOS.route)
-                        }
-                    },
-                )
-                DrawerItem(
-                    selected = currentRoute == AppRoute.SETTINGS.route,
-                    label = "设置中心",
-                    icon = Icons.Rounded.Settings,
-                    showDot = uiState.showSettingsBadge,
-                    onClick = {
-                        scope.launch {
-                            drawerState.close()
-                            navController.navigateSingleTop(AppRoute.SETTINGS.route)
-                        }
-                    },
-                )
-                DrawerItem(
-                    selected = currentRoute == AppRoute.ABOUT.route,
-                    label = "关于软件",
-                    icon = Icons.Rounded.Info,
-                    showDot = false,
-                    onClick = {
-                        scope.launch {
-                            drawerState.close()
-                            navController.navigateSingleTop(AppRoute.ABOUT.route)
-                        }
-                    },
-                )
-                DrawerItem(
-                    selected = currentRoute == AppRoute.DEVICE_SWITCH.route,
-                    label = "切换设备",
-                    icon = Icons.Rounded.Devices,
-                    showDot = false,
-                    onClick = {
-                        scope.launch {
-                            drawerState.close()
-                            navController.navigateSingleTop(AppRoute.DEVICE_SWITCH.route)
-                        }
-                    },
-                )
-            }
-        },
-    ) {
-        Scaffold(
-            containerColor = Color.Transparent,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
-            topBar = {
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0, 0, 0, 0),
+        topBar = {
+            // 待办页不再有顶部栏（原 ☰ / 标题 / 设备名均已移除），其它页保留返回栏
+            if (currentRoute != AppRoute.TODOS.route) {
                 TopAppBar(
                     title = {
                         Text(
-                            text = AppRoute.entries.firstOrNull { it.route == currentRoute }?.title ?: "智能便利贴",
+                            text = AppRoute.entries.firstOrNull { it.route == currentRoute }?.title ?: "极趣待办",
                             fontWeight = FontWeight.SemiBold,
                         )
                     },
                     navigationIcon = {
-                        IconButton(onClick = { scope.launch { drawerState.open() } }) {
-                            Icon(Icons.Rounded.Menu, contentDescription = "打开菜单")
-                        }
-                    },
-                    actions = {
-                        if (currentRoute == AppRoute.TODOS.route) {
-                            if (uiState.selectedDeviceLabel.isNullOrBlank()) {
-                                TextButton(onClick = { navController.navigateSingleTop(AppRoute.DEVICE_SWITCH.route) }) {
-                                    Text("选择设备")
-                                }
-                            } else {
-                                TextButton(
-                                    onClick = { navController.navigateSingleTop(AppRoute.DEVICE_SWITCH.route) },
-                                    modifier = Modifier.widthIn(max = 160.dp),
-                                    contentPadding = PaddingValues(start = 8.dp, top = 4.dp, end = 16.dp, bottom = 4.dp),
-                                ) {
-                                    Text(
-                                        text = uiState.selectedDeviceLabel.orEmpty(),
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
-                            }
+                        IconButton(onClick = { navController.popBackStack() }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "返回")
                         }
                     },
                 )
-            },
-        ) { innerPadding ->
-            AppBackdrop(
-                modifier = Modifier.padding(innerPadding),
-                showDecor = currentRoute != AppRoute.TODOS.route,
+            }
+        },
+    ) { innerPadding ->
+        AppBackdrop(
+            modifier = Modifier.padding(innerPadding),
+            showDecor = currentRoute != AppRoute.TODOS.route,
+        ) {
+            NavHost(
+                navController = navController,
+                startDestination = AppRoute.TODOS.route,
             ) {
-                NavHost(
-                    navController = navController,
-                    startDestination = AppRoute.TODOS.route,
-                ) {
-                    composable(AppRoute.TODOS.route) {
-                        TodosPage(
-                            uiState = uiState,
-                            onFilterChange = onFilterChange,
-                            onQuickTitleChange = onQuickTitleChange,
-                            onQuickDescriptionChange = onQuickDescriptionChange,
-                            onQuickDueDateChange = onQuickDueDateChange,
-                            onQuickDueTimeChange = onQuickDueTimeChange,
-                            onQuickPriorityChange = onQuickPriorityChange,
-                            onQuickRepeatTypeChange = onQuickRepeatTypeChange,
-                            onQuickRepeatWeekdayChange = onQuickRepeatWeekdayChange,
-                            onQuickRepeatMonthChange = onQuickRepeatMonthChange,
-                            onQuickRepeatDayChange = onQuickRepeatDayChange,
-                            onQuickSubmit = onQuickSubmit,
-                            onOpenQuickEditor = onOpenQuickEditor,
-                            onOpenTodo = onOpenTodo,
-                            onDismissEditor = onDismissEditor,
-                            onUpdateEditor = onUpdateEditor,
-                            onSaveEditor = onSaveEditor,
-                            onToggleTodo = onToggleTodo,
-                            onDeleteTodo = onDeleteTodo,
-                            onRefresh = onRefreshTodos,
-                        )
-                    }
-                    composable(AppRoute.SETTINGS.route) {
-                        SettingsPage(
-                            uiState = uiState,
-                            onSetPlatformEnabled = onSetPlatformEnabled,
-                            onCommitPlatformUrl = onCommitPlatformUrl,
-                            onCommitApiKey = onCommitApiKey,
-                            onSetSyncIntervalSeconds = onSetSyncIntervalSeconds,
-                            onSetThemeMode = onSetThemeMode,
-                            onSetWidgetThemeMode = onSetWidgetThemeMode,
-                            onSetWidgetTransparency = onSetWidgetTransparency,
-                            onSetWidgetColorfulTextEnabled = onSetWidgetColorfulTextEnabled,
-                            onSetQuickTodoDefaultTodayEnabled = onSetQuickTodoDefaultTodayEnabled,
-                            onTestPlatformConnection = onTestPlatformConnection,
-                        )
-                    }
-                    composable(AppRoute.DEVICE_SWITCH.route) {
-                        DeviceSwitchPage(
-                            uiState = uiState,
-                            onRefreshDevices = onRefreshDevices,
-                            onSelectDevice = onSelectDevice,
-                        )
-                    }
-                    composable(AppRoute.ABOUT.route) {
-                        AboutPage()
-                    }
+                composable(AppRoute.TODOS.route) {
+                    TodosPage(
+                        uiState = uiState,
+                        todoTextSize = uiState.todoTextSize,
+                        voiceState = voiceState,
+                        voiceAmplitude = voiceAmplitude,
+                        onFilterChange = onFilterChange,
+                        onOpenSettings = { navController.navigatePush(AppRoute.SETTINGS.route) },
+                        onOpenQuickEditor = onOpenQuickEditor,
+                        onOpenTodo = onOpenTodo,
+                        onDismissEditor = onDismissEditor,
+                        onUpdateEditor = onUpdateEditor,
+                        onSaveEditor = onSaveEditor,
+                        onToggleTodo = onToggleTodo,
+                        onDeleteTodo = onDeleteTodo,
+                        onVoicePress = onVoicePress,
+                        onVoiceRelease = onVoiceRelease,
+                        onVoiceDismiss = onVoiceDismiss,
+                        onVoiceSave = onVoiceSave,
+                    )
+                }
+                composable(AppRoute.SETTINGS.route) {
+                    SettingsPage(
+                        uiState = uiState,
+                        onOpenDeviceSwitch = { navController.navigatePush(AppRoute.DEVICE_SWITCH.route) },
+                        onOpenApiSettings = { navController.navigatePush(AppRoute.API_SETTINGS.route) },
+                        onOpenStyleSettings = { navController.navigatePush(AppRoute.STYLE_SETTINGS.route) },
+                        onOpenAbout = { navController.navigatePush(AppRoute.ABOUT.route) },
+                    )
+                }
+                composable(AppRoute.API_SETTINGS.route) {
+                    ApiSettingsPage(
+                        uiState = uiState,
+                        onSetPlatformEnabled = onSetPlatformEnabled,
+                        onCommitPlatformUrl = onCommitPlatformUrl,
+                        onCommitApiKey = onCommitApiKey,
+                        onSetSyncIntervalSeconds = onSetSyncIntervalSeconds,
+                        onTestPlatformConnection = onTestPlatformConnection,
+                        voiceLogSummary = voiceLogSummary,
+                        onSetDeepseekApiKey = onSetDeepseekApiKey,
+                        onSetVoiceFastMode = onSetVoiceFastMode,
+                        onSetVoiceLogEnabled = onSetVoiceLogEnabled,
+                        onExportVoiceLog = onExportVoiceLog,
+                        onTestDeepseekKey = onTestDeepseekKey,
+                        onClearDeepseekTest = onClearDeepseekTest,
+                    )
+                }
+                composable(AppRoute.STYLE_SETTINGS.route) {
+                    StyleSettingsPage(
+                        uiState = uiState,
+                        onSetTodoTextSize = onSetTodoTextSize,
+                        onSetThemeMode = onSetThemeMode,
+                        onSetWidgetThemeMode = onSetWidgetThemeMode,
+                        onSetWidgetTransparency = onSetWidgetTransparency,
+                        onSetWidgetColorfulTextEnabled = onSetWidgetColorfulTextEnabled,
+                    )
+                }
+                composable(AppRoute.DEVICE_SWITCH.route) {
+                    DeviceSwitchPage(
+                        uiState = uiState,
+                        onRefreshDevices = onRefreshDevices,
+                        onSelectDevice = onSelectDevice,
+                    )
+                }
+                composable(AppRoute.ABOUT.route) {
+                    AboutPage()
                 }
             }
         }
     }
-}
-
-@Composable
-private fun DrawerItem(
-    selected: Boolean,
-    label: String,
-    icon: ImageVector,
-    showDot: Boolean,
-    onClick: () -> Unit,
-) {
-    NavigationDrawerItem(
-        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-        selected = selected,
-        onClick = onClick,
-        label = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(label)
-                if (showDot) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(Color(0xFFFF5A5A)),
-                    )
-                }
-            }
-        },
-        icon = { Icon(icon, contentDescription = null) },
-    )
 }
 
 @Composable
@@ -469,13 +407,10 @@ private fun AppBackdrop(
     }
 }
 
-private fun NavHostController.navigateSingleTop(route: String) {
+private fun NavHostController.navigatePush(route: String) {
+    // 应用内逐级跳转：保留返回栈，返回时回到上一页（待办 → 设置 → 切换设备/关于）
     navigate(route) {
         launchSingleTop = true
-        restoreState = true
-        popUpTo(graph.findStartDestination().id) {
-            saveState = true
-        }
     }
 }
 
@@ -576,17 +511,11 @@ private fun Long?.toLastSyncLabel(): String {
 @Composable
 private fun TodosPage(
     uiState: AppUiState,
+    todoTextSize: TodoTextSize,
+    voiceState: VoiceUiState,
+    voiceAmplitude: StateFlow<Float>,
     onFilterChange: (TodoFilter) -> Unit,
-    onQuickTitleChange: (String) -> Unit,
-    onQuickDescriptionChange: (String) -> Unit,
-    onQuickDueDateChange: (LocalDate?) -> Unit,
-    onQuickDueTimeChange: (String) -> Unit,
-    onQuickPriorityChange: (Int) -> Unit,
-    onQuickRepeatTypeChange: (RepeatType?) -> Unit,
-    onQuickRepeatWeekdayChange: (Int?) -> Unit,
-    onQuickRepeatMonthChange: (Int?) -> Unit,
-    onQuickRepeatDayChange: (Int?) -> Unit,
-    onQuickSubmit: () -> Unit,
+    onOpenSettings: () -> Unit,
     onOpenQuickEditor: () -> Unit,
     onOpenTodo: (Todo) -> Unit,
     onDismissEditor: () -> Unit,
@@ -594,166 +523,137 @@ private fun TodosPage(
     onSaveEditor: () -> Unit,
     onToggleTodo: (Todo) -> Unit,
     onDeleteTodo: (Todo) -> Unit,
-    onRefresh: () -> Unit,
+    onVoicePress: () -> Unit,
+    onVoiceRelease: () -> Unit,
+    onVoiceDismiss: () -> Unit,
+    onVoiceSave: (String) -> Unit,
 ) {
     var showEditDatePicker by rememberSaveable { mutableStateOf(false) }
-    var showQuickDatePicker by rememberSaveable { mutableStateOf(false) }
-    var composerFocused by rememberSaveable { mutableStateOf(false) }
-    val listState = rememberLazyListState()
-    val focusManager = LocalFocusManager.current
-    val keyboardController = LocalSoftwareKeyboardController.current
-    val imeVisible = WindowInsets.isImeVisible
-    val showComposerActions = composerFocused && imeVisible
-    val filteredTodos = remember(uiState.todos, uiState.todoFilter) {
-        when (uiState.todoFilter) {
-            TodoFilter.ALL -> uiState.todos
-            TodoFilter.ACTIVE -> uiState.todos.filter { !it.completed }
-            TodoFilter.COMPLETED -> uiState.todos.filter { it.completed }
-        }
+
+    // 三视图左右翻页：初始停在「未完成」，右滑到「全部」，左滑到「已完成」
+    val filterPages = remember { listOf(TodoFilter.ALL, TodoFilter.ACTIVE, TodoFilter.COMPLETED) }
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { filterPages.size })
+
+    LaunchedEffect(pagerState.currentPage) {
+        onFilterChange(filterPages[pagerState.currentPage])
     }
 
-    LaunchedEffect(uiState.todoFilter) {
-        listState.scrollToItem(0)
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        PullToRefreshBox(
-            isRefreshing = uiState.isRefreshingTodos,
-            onRefresh = onRefresh,
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .statusBarsPadding(),
+    ) {
+    // 下拉手势改为新建待办，不再触发刷新，所以不显示刷新指示器
+    PullToRefreshBox(
+        isRefreshing = false,
+        onRefresh = onOpenQuickEditor,
+        indicator = {},
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        HorizontalPager(
+            state = pagerState,
             modifier = Modifier.fillMaxSize(),
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                FilterBar(
-                    selected = uiState.todoFilter,
-                    onSelected = onFilterChange,
-                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 6.dp),
-                )
-                LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(
-                        start = 20.dp,
-                        end = 20.dp,
-                        top = 0.dp,
-                        bottom = if (showComposerActions) 126.dp else 84.dp,
-                    ),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    if (filteredTodos.isEmpty()) {
-                        item {
-                            WhiteInfoCard(
-                                title = if (uiState.isCloudReady) "还没有待办" else "请先完成平台配置",
-                                body = if (uiState.isCloudReady) {
-                                    "进入页面、创建、编辑、删除和切换完成状态后，都会自动刷新云端列表。"
+        ) { page ->
+            val filter = filterPages[page]
+            val pageTodos = remember(uiState.todos, filter) {
+                when (filter) {
+                    TodoFilter.ALL -> uiState.todos
+                    TodoFilter.ACTIVE -> uiState.todos.filter { !it.completed }
+                    TodoFilter.COMPLETED -> uiState.todos.filter { it.completed }
+                }
+            }
+            LazyColumn(
+                state = rememberLazyListState(),
+                // 长按列表空白处进入设置中心（普通点击不响应，滑动不受影响）
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(onLongPress = { onOpenSettings() })
+                    },
+                contentPadding = PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    top = 12.dp,
+                    // 底部留出一个语音按钮的高度，免得最后一条被压住
+                    bottom = 104.dp,
+                ),
+            ) {
+                if (pageTodos.isEmpty()) {
+                    item {
+                        WhiteInfoCard(
+                            title = when (filter) {
+                                TodoFilter.ACTIVE ->
+                                    if (uiState.isCloudReady) "没有未完成的待办" else "请先完成平台配置"
+                                TodoFilter.COMPLETED -> "还没有已完成的待办"
+                                TodoFilter.ALL ->
+                                    if (uiState.isCloudReady) "还没有待办" else "请先完成平台配置"
+                            },
+                            body = when (filter) {
+                                TodoFilter.ACTIVE -> if (uiState.isCloudReady) {
+                                    "下拉页面即可新建一条待办，长按页面空白处可进入设置中心。"
                                 } else {
-                                    "先在设置中心填写平台地址和 API 密钥，再选择设备。"
-                                },
-                            )
-                        }
-                    } else {
-                        items(
-                            items = filteredTodos,
-                            key = Todo::localId,
-                            contentType = { "todo" },
-                        ) { todo ->
-                            CloudTodoCard(
-                                todo = todo,
-                                onOpen = { onOpenTodo(todo) },
-                                onToggle = { onToggleTodo(todo) },
-                            )
-                        }
+                                    "长按页面空白处进入设置中心，填写平台地址和 API 密钥后再选择设备。"
+                                }
+                                TodoFilter.COMPLETED -> "把待办勾选完成后会出现在这一页。"
+                                TodoFilter.ALL -> if (uiState.isCloudReady) {
+                                    "下拉页面即可新建一条待办，长按页面空白处可进入设置中心。"
+                                } else {
+                                    "长按页面空白处进入设置中心，填写平台地址和 API 密钥后再选择设备。"
+                                }
+                            },
+                        )
                     }
+                } else {
+                    itemsIndexed(
+                        items = pageTodos,
+                        key = { _, todo -> todo.localId },
+                        contentType = { _, _ -> "todo" },
+                    ) { index, todo ->
+                        // 整块列表：首行顶部圆角、末行底部圆角；每一行（含最后一行）下面都画一条虚线
+                        val isFirst = index == 0
+                        val isLast = index == pageTodos.lastIndex
+                        CloudTodoCard(
+                            todo = todo,
+                            textSize = todoTextSize,
+                            shape = RoundedCornerShape(
+                                topStart = if (isFirst) 20.dp else 0.dp,
+                                topEnd = if (isFirst) 20.dp else 0.dp,
+                                bottomStart = if (isLast) 20.dp else 0.dp,
+                                bottomEnd = if (isLast) 20.dp else 0.dp,
+                            ),
+                            isLastRow = isLast,
+                            onOpen = { onOpenTodo(todo) },
+                            onToggle = { onToggleTodo(todo) },
+                        )
+                    }
+                }
+                // 列表底部永久占位：约半个待办卡片的高度，不画边框，
+                // 只在该页滚动到底部时露出，用于长按进入设置中心。
+                item(key = "blank-hold-spacer") {
+                    Spacer(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(26.dp),
+                    )
                 }
             }
         }
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .then(
-                    if (showComposerActions) {
-                        Modifier.background(
-                            color = PanelBackground.copy(alpha = 0.98f),
-                            shape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp),
-                        )
-                    } else {
-                        Modifier
-                    },
-                ),
-        ) {
-            QuickComposerBarModern(
-                draft = uiState.quickDraft,
-                isExpanded = showComposerActions,
-                modifier = Modifier
-                    .padding(
-                        start = 16.dp,
-                        end = 16.dp,
-                        top = if (showComposerActions) 10.dp else 4.dp,
-                        bottom = if (showComposerActions) 8.dp else 18.dp,
-                    )
-                    .navigationBarsPadding()
-                    .imePadding(),
-                onTitleChange = onQuickTitleChange,
-                onDateClick = { showQuickDatePicker = true },
-                onExpandedChange = { composerFocused = it },
-                onCancel = {
-                    composerFocused = false
-                    focusManager.clearFocus(force = true)
-                    keyboardController?.hide()
-                },
-                onMore = {
-                    focusManager.clearFocus(force = true)
-                    keyboardController?.hide()
-                    composerFocused = false
-                    onOpenQuickEditor()
-                },
-                onSubmit = {
-                    onQuickSubmit()
-                    composerFocused = false
-                    focusManager.clearFocus(force = true)
-                    keyboardController?.hide()
-                },
-            )
         }
+
+        VoiceDock(
+            state = voiceState,
+            amplitude = voiceAmplitude,
+            onPress = onVoicePress,
+            onRelease = onVoiceRelease,
+        )
     }
 
-    if (showQuickDatePicker) {
-        val quickDatePickerState = rememberDatePickerState(
-            initialSelectedDateMillis = uiState.quickDraft.dueDate
-                ?.toDatePickerUtcMillis()
-                ?: LocalDate.now(BeijingZoneId).toDatePickerUtcMillis(),
+    (voiceState as? VoiceUiState.Preview)?.let { preview ->
+        VoicePreviewSheet(
+            preview = preview,
+            onDismiss = onVoiceDismiss,
+            onSave = onVoiceSave,
         )
-        DatePickerDialog(
-            onDismissRequest = { showQuickDatePicker = false },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        onQuickDueDateChange(quickDatePickerState.selectedDateMillis?.toDatePickerLocalDate())
-                        showQuickDatePicker = false
-                    },
-                ) {
-                    Text("确定")
-                }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(
-                        onClick = {
-                            onQuickDueDateChange(null)
-                            showQuickDatePicker = false
-                        },
-                    ) {
-                        Text("清空")
-                    }
-                    TextButton(onClick = { showQuickDatePicker = false }) {
-                        Text("取消")
-                    }
-                }
-            },
-        ) {
-            DatePicker(state = quickDatePickerState)
-        }
     }
 
     uiState.editDraft?.let { editor ->
@@ -817,374 +717,180 @@ private fun TodosPage(
 }
 
 @Composable
-private fun FilterBar(
-    selected: TodoFilter,
-    onSelected: (TodoFilter) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        TodoFilter.entries.forEach { filter ->
-            val isSelected = filter == selected
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = Color.Transparent,
-                onClick = { onSelected(filter) },
-            ) {
-                Box(
-                    modifier = Modifier
-                        .background(
-                            if (isSelected) {
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.primary,
-                                        MaterialTheme.colorScheme.secondary,
-                                    ),
-                                )
-                            } else {
-                                Brush.horizontalGradient(
-                                    listOf(
-                                        MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
-                                        MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.92f),
-                                    ),
-                                )
-                            },
-                            shape = RoundedCornerShape(999.dp),
-                        )
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outline.copy(alpha = if (isSelected) 0f else 0.20f),
-                            shape = RoundedCornerShape(999.dp),
-                        )
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                ) {
-                    Text(
-                        text = when (filter) {
-                            TodoFilter.ALL -> "全部"
-                            TodoFilter.ACTIVE -> "未完成"
-                            TodoFilter.COMPLETED -> "已完成"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Medium,
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun CloudTodoCard(
     todo: Todo,
+    textSize: TodoTextSize,
+    shape: RoundedCornerShape,
+    isLastRow: Boolean,
     onOpen: () -> Unit,
     onToggle: () -> Unit,
 ) {
     val titleColor = if (todo.completed) TodoCompletedColor else TodoPendingColor
     val secondaryTextColor = panelTextSecondaryColor()
-    val priorityLabel = remember(todo.priority) { todo.priority.toPriorityLabel() }
-    val priorityColor = remember(todo.priority) { todo.priority.toPriorityColor() }
-    val metaSummary = remember(
-        todo.repeatType,
-        todo.repeatWeekday,
-        todo.repeatMonth,
-        todo.repeatDay,
-        todo.dueDate,
-        todo.dueTime,
-    ) {
-        todo.metaSummaryLabel()
+    // 字号：小 / 大 / 自适应（按标题字数自动缩放，越短越大）
+    val fontSize = remember(textSize, todo.title) {
+        when (textSize) {
+            TodoTextSize.SMALL -> 15.sp
+            TodoTextSize.LARGE -> 22.sp
+            TodoTextSize.AUTO -> when {
+                todo.title.length <= 6 -> 24.sp
+                todo.title.length <= 10 -> 20.sp
+                todo.title.length <= 16 -> 17.sp
+                else -> 15.sp
+            }
+        }
     }
-    WhiteCard(
+    // 小方框跟着字号一起缩放
+    val checkBoxSize = remember(fontSize) { (fontSize.value * 0.95f).dp.coerceIn(18.dp, 26.dp) }
+    // 点击热区至少 40dp，免得方框小的时候点不中
+    val checkBoxTouchSize = remember(checkBoxSize) { (checkBoxSize + 12.dp).coerceAtLeast(40.dp) }
+    // 虚线两端对齐方框的左右边缘（方框在触控热区里居中），左右边距对称
+    val dividerInset = remember(checkBoxTouchSize, checkBoxSize) {
+        18.dp + (checkBoxTouchSize - checkBoxSize) / 2
+    }
+    val rowPaddingVertical = remember(fontSize) {
+        when {
+            fontSize.value <= 15f -> 12.dp
+            fontSize.value >= 22f -> 16.dp
+            else -> 14.dp
+        }
+    }
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clip(shape)
+            .background(PanelBackground)
             .clickable(onClick = onOpen),
-        shape = RoundedCornerShape(24.dp),
-        shadowElevation = 0.dp,
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp, vertical = rowPaddingVertical),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .size(checkBoxTouchSize)
+                    .clickable(onClick = onToggle),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(20.dp)
-                        .clickable(onClick = onToggle),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (todo.completed) Icons.Rounded.CheckCircle else Icons.Rounded.RadioButtonUnchecked,
-                        contentDescription = if (todo.completed) "取消完成" else "标记完成",
-                        modifier = Modifier.size(18.dp),
-                        tint = titleColor,
-                    )
-                }
-                Text(
-                    text = todo.title,
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(start = 8.dp),
-                    fontWeight = FontWeight.SemiBold,
+                TodoCheckBox(
+                    checked = todo.completed,
+                    size = checkBoxSize,
                     color = titleColor,
-                    textDecoration = if (todo.completed) TextDecoration.LineThrough else TextDecoration.None,
                 )
             }
-            if (todo.description.isNotBlank()) {
-                Text(
-                    text = todo.description,
-                    modifier = Modifier.padding(start = 32.dp, top = 6.dp),
-                    color = secondaryTextColor,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Row(
+            Text(
+                text = todo.title,
+                style = MaterialTheme.typography.titleMedium.copy(
+                    fontSize = fontSize,
+                    lineHeight = fontSize * 1.35f,
+                ),
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 32.dp, top = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                val showPriorityDivider = metaSummary.isNotBlank()
-                Text(
-                    text = priorityLabel,
-                    color = priorityColor,
-                    style = MaterialTheme.typography.labelMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (showPriorityDivider) {
-                    Text(
-                        text = "·",
-                        color = secondaryTextColor,
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                    Text(
-                        text = metaSummary,
-                        color = secondaryTextColor,
-                        style = MaterialTheme.typography.labelMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
+                    .weight(1f)
+                    .padding(start = 10.dp),
+                fontWeight = FontWeight.SemiBold,
+                color = titleColor,
+                textDecoration = if (todo.completed) TextDecoration.LineThrough else TextDecoration.None,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (todo.description.isNotBlank()) {
+            Text(
+                text = todo.description,
+                modifier = Modifier.padding(
+                    start = 18.dp + checkBoxTouchSize + 10.dp,
+                    end = 18.dp,
+                    bottom = rowPaddingVertical,
+                ),
+                color = secondaryTextColor,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        // 最后一行下面也画线，所以要给它下方留出和行内一样的空白，
+        // 否则线会贴着圆角底边、像飘在列表外面
+        DashedHairline(
+            modifier = Modifier.padding(
+                start = dividerInset,
+                end = dividerInset,
+                bottom = if (isLastRow) rowPaddingVertical else 0.dp,
+            ),
+        )
+    }
+}
+
+/** 方框勾选框：未完成是空心方框，已完成是实心方框 + 白勾，跟墨水屏设备一致 */
+@Composable
+private fun TodoCheckBox(
+    checked: Boolean,
+    size: Dp,
+    color: Color,
+) {
+    Canvas(modifier = Modifier.size(size)) {
+        val stroke = 1.6.dp.toPx()
+        val corner = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+        if (checked) {
+            drawRoundRect(color = color, cornerRadius = corner)
+            val w = this.size.width
+            val h = this.size.height
+            val checkStroke = stroke * 1.15f
+            drawLine(
+                color = Color.White,
+                start = Offset(w * 0.24f, h * 0.52f),
+                end = Offset(w * 0.43f, h * 0.72f),
+                strokeWidth = checkStroke,
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = Color.White,
+                start = Offset(w * 0.43f, h * 0.72f),
+                end = Offset(w * 0.78f, h * 0.28f),
+                strokeWidth = checkStroke,
+                cap = StrokeCap.Round,
+            )
+        } else {
+            drawRoundRect(
+                color = color,
+                cornerRadius = corner,
+                style = Stroke(width = stroke),
+            )
         }
     }
 }
 
+/** 待办之间的虚线分隔线 */
 @Composable
-private fun QuickComposerBar(
-    draft: QuickTodoDraft,
-    isExpanded: Boolean,
+private fun DashedHairline(
     modifier: Modifier = Modifier,
-    onTitleChange: (String) -> Unit,
-    onDateClick: () -> Unit,
-    onExpandedChange: (Boolean) -> Unit,
-    onCancel: () -> Unit,
-    onMore: () -> Unit,
-    onSubmit: () -> Unit,
+    color: Color = TodoDividerColor,
 ) {
-    val onTimeChange: (String) -> Unit = {}
-    var timeMenuExpanded by remember { mutableStateOf(false) }
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.End,
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(1.dp),
     ) {
-        WhiteCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            shadowElevation = 6.dp,
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 2.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BasicTextField(
-                    value = draft.title,
-                    onValueChange = onTitleChange,
-                    modifier = Modifier
-                        .weight(1f)
-                        .onFocusChanged { state -> onExpandedChange(state.isFocused) },
-                    singleLine = true,
-                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = panelTextPrimaryColor()),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                    keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                    decorationBox = { innerTextField ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                        ) {
-                            if (draft.title.isBlank()) {
-                                Text(
-                                    text = "点击新增待办",
-                                    color = PanelTextSecondary,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                )
-                            }
-                            innerTextField()
-                        }
-                    },
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Box {
-                    TextButton(
-                        onClick = onDateClick,
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    ) {
-                        Text(
-                            text = draft.dueTimeText.takeIf { it.isNotBlank() } ?: "时间",
-                            maxLines = 1,
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = timeMenuExpanded,
-                        onDismissRequest = { timeMenuExpanded = false },
-                    ) {
-                        DropdownMenuItem(
-                            modifier = Modifier.height(44.dp),
-                            text = { Text("不设置") },
-                            onClick = {
-                                timeMenuExpanded = false
-                                onTimeChange("")
-                            },
-                        )
-                        TimeOptions.forEach { option ->
-                            DropdownMenuItem(
-                                modifier = Modifier.height(44.dp),
-                                text = { Text(option) },
-                                onClick = {
-                                    timeMenuExpanded = false
-                                    onTimeChange(option)
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-            AnimatedVisibility(visible = isExpanded) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 6.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                ) {
-                    TextButton(onClick = onCancel) {
-                        Text("取消")
-                    }
-                    TextButton(onClick = onMore) {
-                        Text("更多")
-                    }
-                    Button(onClick = onSubmit) {
-                        Text("创建")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun QuickComposerBarModern(
-    draft: QuickTodoDraft,
-    isExpanded: Boolean,
-    modifier: Modifier = Modifier,
-    onTitleChange: (String) -> Unit,
-    onDateClick: () -> Unit,
-    onExpandedChange: (Boolean) -> Unit,
-    onCancel: () -> Unit,
-    onMore: () -> Unit,
-    onSubmit: () -> Unit,
-) {
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.End,
-    ) {
-        WhiteCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            shadowElevation = 4.dp,
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(PanelBackground),
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    BasicTextField(
-                        value = draft.title,
-                        onValueChange = onTitleChange,
-                        modifier = Modifier
-                            .weight(1f)
-                            .onFocusChanged { state -> onExpandedChange(state.isFocused) },
-                        singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(color = panelTextPrimaryColor()),
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
-                        keyboardActions = KeyboardActions(onDone = { onSubmit() }),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        decorationBox = { innerTextField ->
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
-                            ) {
-                                if (draft.title.isBlank()) {
-                                    Text(
-                                        text = "点击新增待办",
-                                        color = panelTextSecondaryColor(),
-                                        style = MaterialTheme.typography.bodyLarge,
-                                    )
-                                }
-                                innerTextField()
-                            }
-                        },
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    TextButton(
-                        onClick = onDateClick,
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = draft.dueDate.quickDateLabel(),
-                            color = MaterialTheme.colorScheme.primary,
-                            style = MaterialTheme.typography.labelLarge,
-                            maxLines = 1,
-                        )
-                    }
-                }
-                if (isExpanded) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(PanelBackground)
-                            .padding(start = 10.dp, end = 10.dp, bottom = 10.dp, top = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                    ) {
-                        TextButton(onClick = onCancel) {
-                            Text("取消")
-                        }
-                        TextButton(onClick = onMore) {
-                            Text("更多")
-                        }
-                        Button(onClick = onSubmit) {
-                            Text("创建")
-                        }
-                    }
-                }
-            }
+        val dash = 5.dp.toPx()
+        val gap = 4.dp.toPx()
+        val w = size.width
+        val y = size.height / 2f
+        // 自己排虚线而不是用 dashPathEffect：先按标准间距算出段数，
+        // 再把剩余长度均摊进段间隙，首尾两个虚线段正好压在线的两端，
+        // 这样两头不会一边齐一边短一截，整体长度也跟留白对得上
+        val count = (((w + gap) / (dash + gap)) + 0.5f).toInt().coerceAtLeast(1)
+        val adjustedGap = if (count > 1) (w - count * dash) / (count - 1) else gap
+        val step = dash + if (adjustedGap > 0.5.dp.toPx()) adjustedGap else gap
+        var x = 0f
+        repeat(count) {
+            drawLine(
+                color = color,
+                start = Offset(x, y),
+                end = Offset((x + dash).coerceAtMost(w), y),
+                strokeWidth = size.height,
+            )
+            x += step
         }
     }
 }
@@ -1445,21 +1151,160 @@ private fun EditTodoSheet(
 @Composable
 private fun SettingsPage(
     uiState: AppUiState,
+    onOpenDeviceSwitch: () -> Unit,
+    onOpenApiSettings: () -> Unit,
+    onOpenStyleSettings: () -> Unit,
+    onOpenAbout: () -> Unit,
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            WhiteCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(24.dp),
+                shadowElevation = 4.dp,
+                innerPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
+            ) {
+                SettingsEntry(
+                    icon = Icons.Rounded.Devices,
+                    title = "设备切换",
+                    subtitle = uiState.selectedDeviceLabel?.takeIf { it.isNotBlank() } ?: "未选择设备",
+                    onClick = onOpenDeviceSwitch,
+                )
+                SettingsEntry(
+                    icon = Icons.Rounded.Key,
+                    title = "API 设置",
+                    subtitle = "接入平台地址与密钥、语音识别密钥",
+                    onClick = onOpenApiSettings,
+                )
+                SettingsEntry(
+                    icon = Icons.Rounded.FormatSize,
+                    title = "样式与字号",
+                    subtitle = "待办字号、App 主题、桌面小组件",
+                    onClick = onOpenStyleSettings,
+                )
+                SettingsEntry(
+                    icon = Icons.Rounded.Info,
+                    title = "关于软件",
+                    subtitle = "版本号与作者",
+                    showDivider = false,
+                    onClick = onOpenAbout,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsEntry(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    showDivider: Boolean = true,
+    onClick: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClick = onClick)
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = 12.dp),
+            ) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = subtitle,
+                    modifier = Modifier.padding(top = 3.dp),
+                    color = PanelTextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = "进入",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelLarge,
+            )
+        }
+        if (showDivider) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 52.dp)
+                    .height(1.dp)
+                    .background(PanelBorder),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ApiSettingsPage(
+    uiState: AppUiState,
     onSetPlatformEnabled: (Boolean) -> Unit,
     onCommitPlatformUrl: (String) -> Unit,
     onCommitApiKey: (String) -> Unit,
     onSetSyncIntervalSeconds: (Int) -> Unit,
-    onSetThemeMode: (ThemeMode) -> Unit,
-    onSetWidgetThemeMode: (ThemeMode) -> Unit,
-    onSetWidgetTransparency: (Float) -> Unit,
-    onSetWidgetColorfulTextEnabled: (Boolean) -> Unit,
-    onSetQuickTodoDefaultTodayEnabled: (Boolean) -> Unit,
     onTestPlatformConnection: (String, String) -> Unit,
+    voiceLogSummary: VoiceLogStore.Summary,
+    onSetDeepseekApiKey: (String) -> Unit,
+    onSetVoiceFastMode: (Boolean) -> Unit,
+    onSetVoiceLogEnabled: (Boolean) -> Unit,
+    onExportVoiceLog: () -> Unit,
+    onTestDeepseekKey: (String) -> Unit,
+    onClearDeepseekTest: () -> Unit,
 ) {
     var platformUrlText by rememberSaveable(uiState.platformUrl) { mutableStateOf(uiState.platformUrl) }
     var apiKeyText by rememberSaveable(uiState.apiKey) { mutableStateOf(uiState.apiKey) }
+    var deepseekKeyText by rememberSaveable(uiState.deepseekApiKey) { mutableStateOf(uiState.deepseekApiKey) }
     var urlHadFocus by remember { mutableStateOf(false) }
     var apiKeyHadFocus by remember { mutableStateOf(false) }
+    var deepseekKeyHadFocus by remember { mutableStateOf(false) }
+
+    // 这个框不能只靠失焦提交：点列表空白处并不会让输入框失焦，
+    // 用户输完直接去点语音按钮，密钥就白输了。停手 800ms 自动落盘兜住。
+    LaunchedEffect(deepseekKeyText) {
+        val trimmed = deepseekKeyText.trim()
+        if (trimmed != uiState.deepseekApiKey) {
+            delay(800)
+            onSetDeepseekApiKey(trimmed)
+        }
+    }
+    // 粘贴完立刻按返回：上面那个 LaunchedEffect 会被取消，800ms 永远等不到。
+    // 离开设置页时再兜一次，别让人重填第二遍。
+    val latestDeepseekKey by rememberUpdatedState(deepseekKeyText)
+    val latestSavedDeepseekKey by rememberUpdatedState(uiState.deepseekApiKey)
+    DisposableEffect(Unit) {
+        onDispose {
+            val trimmed = latestDeepseekKey.trim()
+            if (trimmed != latestSavedDeepseekKey) {
+                onSetDeepseekApiKey(trimmed)
+            }
+        }
+    }
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
     val alarmManager = remember(context) { context.getSystemService(AlarmManager::class.java) }
@@ -1473,17 +1318,27 @@ private fun SettingsPage(
     ) {
         item {
             WhiteSection {
+                SheetTitle("设备接口")
+                Text(
+                    text = "极趣待办连接的云端平台。开启后待办页面与设备页面都直接读云端接口。",
+                    modifier = Modifier.padding(top = 6.dp),
+                    color = PanelTextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("接入平台", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                        Text("接入平台", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                         Text(
-                            "开启后待办页面与设备页面都会直接读取云端接口。",
+                            "关掉后只用本机数据，不联网同步。",
                             modifier = Modifier.padding(top = 4.dp),
                             color = PanelTextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
                         )
                     }
                     Switch(
@@ -1491,16 +1346,13 @@ private fun SettingsPage(
                         onCheckedChange = onSetPlatformEnabled,
                     )
                 }
-            }
-        }
-        if (uiState.platformEnabled) {
-            item {
-                WhiteSection {
+                if (uiState.platformEnabled) {
                     OutlinedTextField(
                         value = platformUrlText,
                         onValueChange = { platformUrlText = it },
                         modifier = Modifier
                             .fillMaxWidth()
+                            .padding(top = 14.dp)
                             .onFocusChanged { state ->
                                 if (urlHadFocus && !state.isFocused) {
                                     onCommitPlatformUrl(platformUrlText)
@@ -1530,10 +1382,6 @@ private fun SettingsPage(
                         singleLine = true,
                         colors = whiteOutlinedFieldColors(),
                     )
-                }
-            }
-            item {
-                WhiteSection {
                     SheetTitle("同步周期")
                     SingleChoiceSegmentedButtonRow(modifier = Modifier.padding(top = 10.dp)) {
                         listOf(60, 120, 300, 600).forEachIndexed { index, seconds ->
@@ -1545,27 +1393,6 @@ private fun SettingsPage(
                                 Text("${seconds}s")
                             }
                         }
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(top = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text("新增待办默认今天", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                "开启后底部新增输入框会默认带今天截止日期；关闭则默认不设置日期。",
-                                modifier = Modifier.padding(top = 4.dp),
-                                color = PanelTextSecondary,
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                        Switch(
-                            checked = uiState.quickTodoDefaultTodayEnabled,
-                            onCheckedChange = onSetQuickTodoDefaultTodayEnabled,
-                        )
                     }
                     Text(
                         text = "上次同步时间：${uiState.lastSyncAtMillis.toLastSyncLabel()}",
@@ -1621,7 +1448,205 @@ private fun SettingsPage(
                             .padding(top = 18.dp),
                         enabled = !uiState.isTestingConnection,
                     ) {
-                        Text(if (uiState.isTestingConnection) "正在测试连接..." else "测试平台连接")
+                        Text(if (uiState.isTestingConnection) "正在测试连接..." else "测试设备接口")
+                    }
+                }
+            }
+        }
+        item {
+            WhiteSection {
+                SheetTitle("语音识别")
+                Text(
+                    "右下角那个白圆钮，按住说一句、松手就成一条待办：先认字，再删掉套话口水话，最后入库。",
+                    modifier = Modifier.padding(top = 6.dp),
+                    color = PanelTextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                OutlinedTextField(
+                    value = deepseekKeyText,
+                    onValueChange = {
+                        deepseekKeyText = it
+                        // 一改就不是刚测过的那串了，旧结论立刻作废
+                        onClearDeepseekTest()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp)
+                        .onFocusChanged { state ->
+                            if (deepseekKeyHadFocus && !state.isFocused) {
+                                onSetDeepseekApiKey(deepseekKeyText)
+                            }
+                            deepseekKeyHadFocus = state.isFocused
+                        },
+                    label = { Text("DeepSeek 密钥") },
+                    placeholder = { Text("sk-...") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    colors = whiteOutlinedFieldColors(),
+                )
+                Text(
+                    text = when {
+                        uiState.deepseekApiKey.isBlank() -> "还没填。密钥只存在这台手机上，单独用于 api.deepseek.com 的语音识别与整理，和上面设备接口的密钥互不相干。"
+                        else -> "已保存 · 尾号 ${uiState.deepseekApiKey.takeLast(4)}。密钥只存在这台手机上，单独用于语音识别与整理，和设备接口的密钥互不相干。"
+                    },
+                    modifier = Modifier.padding(top = 8.dp),
+                    color = PanelTextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            val trimmed = deepseekKeyText.trim()
+                            // 先落盘再测：测的就是马上要用来录音的那串
+                            onSetDeepseekApiKey(trimmed)
+                            onTestDeepseekKey(trimmed)
+                        },
+                        enabled = !uiState.deepseekTesting && deepseekKeyText.isNotBlank(),
+                        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    ) {
+                        if (uiState.deepseekTesting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(13.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("测试中")
+                        } else {
+                            Text("测试连接")
+                        }
+                    }
+                    val testMessage = uiState.deepseekTestMessage
+                    if (!testMessage.isNullOrBlank() && !uiState.deepseekTesting) {
+                        Text(
+                            text = testMessage,
+                            modifier = Modifier
+                                .padding(start = 12.dp)
+                                .weight(1f),
+                            color = if (uiState.deepseekTestOk) DeepseekOkGreen else MaterialTheme.colorScheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("极速版", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "说完直接进待办，不弹确认面板。说错了得自己回头改。",
+                            modifier = Modifier.padding(top = 4.dp),
+                            color = PanelTextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(
+                        checked = uiState.voiceFastMode,
+                        onCheckedChange = onSetVoiceFastMode,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("留存语料", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "把录音和识别结果存在本机，攒够导出来看真实口述长什么样。不联网上传。",
+                            modifier = Modifier.padding(top = 4.dp),
+                            color = PanelTextSecondary,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    Switch(
+                        checked = uiState.voiceLogEnabled,
+                        onCheckedChange = onSetVoiceLogEnabled,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (voiceLogSummary.entries == 0) {
+                            "还没采集到语料"
+                        } else {
+                            "已收集 ${voiceLogSummary.entries} 条 · ${String.format("%.1f", voiceLogSummary.bytes / 1024f / 1024f)} MB"
+                        },
+                        modifier = Modifier.weight(1f),
+                        color = PanelTextSecondary,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    OutlinedButton(
+                        onClick = onExportVoiceLog,
+                        enabled = voiceLogSummary.entries > 0,
+                    ) {
+                        Text("导出 zip")
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StyleSettingsPage(
+    uiState: AppUiState,
+    onSetTodoTextSize: (TodoTextSize) -> Unit,
+    onSetThemeMode: (ThemeMode) -> Unit,
+    onSetWidgetThemeMode: (ThemeMode) -> Unit,
+    onSetWidgetTransparency: (Float) -> Unit,
+    onSetWidgetColorfulTextEnabled: (Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        item {
+            WhiteSection {
+                SheetTitle("待办字号")
+                Text(
+                    text = "自适应会按标题字数缩放：短的放大、长的自动收小。",
+                    modifier = Modifier.padding(top = 6.dp),
+                    color = PanelTextSecondary,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                FlowRow(
+                    modifier = Modifier.padding(top = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TodoTextSize.entries.forEach { size ->
+                        FilterChip(
+                            selected = uiState.todoTextSize == size,
+                            onClick = { onSetTodoTextSize(size) },
+                            label = {
+                                Text(
+                                    when (size) {
+                                        TodoTextSize.SMALL -> "小"
+                                        TodoTextSize.LARGE -> "大"
+                                        TodoTextSize.AUTO -> "自适应"
+                                    },
+                                )
+                            },
+                        )
                     }
                 }
             }
@@ -1877,6 +1902,14 @@ private fun DeviceCardModern(
 @Composable
 private fun AboutPage() {
     val uriHandler = LocalUriHandler.current
+    val context = LocalContext.current
+    // 版本号直接读安装包信息，避免和 build.gradle.kts 里的版本号写歪
+    val versionName = remember(context) {
+        runCatching {
+            @Suppress("DEPRECATION")
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "未知"
+    }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 20.dp),
@@ -1884,8 +1917,19 @@ private fun AboutPage() {
     ) {
         item {
             WhiteSection {
-                AboutRow("版本", "0.0.17")
-                AboutRow("作者", "PASSHEEP")
+                AboutRow("版本", versionName)
+                AboutRow("作者", "Bai")
+            }
+        }
+        item {
+            WhiteSection {
+                AboutRow("原软件", "智能便利贴")
+                AboutRow("原作者", "PASSHEEP")
+                AboutLinkRow(
+                    label = "原项目",
+                    value = "GitHub",
+                    onClick = { uriHandler.openUri("https://github.com/passheep/android_sticky_note") },
+                )
             }
         }
         item {
@@ -1898,14 +1942,6 @@ private fun AboutPage() {
                         .padding(top = 14.dp),
                 ) {
                     Text("极趣云平台")
-                }
-                OutlinedButton(
-                    onClick = { uriHandler.openUri("https://github.com/passheep/android_sticky_note") },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp),
-                ) {
-                    Text("项目 GitHub")
                 }
                 OutlinedButton(
                     onClick = { uriHandler.openUri("https://wiki.zectrix.com") },
@@ -1930,6 +1966,32 @@ private fun AboutRow(label: String, value: String) {
     ) {
         Text(label, color = PanelTextSecondary)
         Text(value, fontWeight = FontWeight.Medium, color = PanelTextPrimary)
+    }
+}
+
+@Composable
+private fun AboutLinkRow(
+    label: String,
+    value: String,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = PanelTextSecondary, maxLines = 1)
+        Text(
+            text = value,
+            fontWeight = FontWeight.Medium,
+            color = MaterialTheme.colorScheme.primary,
+            textDecoration = TextDecoration.Underline,
+            maxLines = 1,
+        )
     }
 }
 
@@ -2179,3 +2241,249 @@ private fun Int.toWeekdayLabel(): String = when (this) {
 }
 
 
+// ===================== 语音输入 =====================
+
+/**
+ * 悬浮层：右下角一个白色圆钮（照设备机身那颗实体键），
+ * 录音时左下角原来喇叭孔那排位置跳实时波形。
+ * 整层只是画东西，没有 pointerInput，所以点击/长按照旧穿透到下面的列表。
+ */
+@Composable
+private fun VoiceDock(
+    state: VoiceUiState,
+    amplitude: StateFlow<Float>,
+    onPress: () -> Unit,
+    onRelease: () -> Unit,
+) {
+    val context = LocalContext.current
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        // 授权回调是异步的，这会儿手指早松开了，不能让录音自己启动。
+        // 说一声让他再按一次，比莫名其妙开始录要清楚。
+        Toast.makeText(
+            context,
+            if (granted) "麦克风权限给了，再按住说一次" else "没有麦克风权限，语音输入用不了",
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(start = 24.dp, end = 24.dp, bottom = 26.dp)
+            .navigationBarsPadding(),
+    ) {
+        if (state is VoiceUiState.Recording) {
+            VoiceWaveform(
+                amplitude = amplitude,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(bottom = 16.dp)
+                    .width(150.dp)
+                    .height(44.dp),
+            )
+        }
+        VoiceButton(
+            state = state,
+            modifier = Modifier.align(Alignment.BottomEnd),
+            onPress = {
+                val granted = ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.RECORD_AUDIO,
+                ) == PackageManager.PERMISSION_GRANTED
+                if (granted) {
+                    onPress()
+                } else {
+                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            onRelease = onRelease,
+        )
+    }
+}
+
+@Composable
+private fun VoiceButton(
+    state: VoiceUiState,
+    modifier: Modifier = Modifier,
+    onPress: () -> Unit,
+    onRelease: () -> Unit,
+) {
+    val recording = state is VoiceUiState.Recording
+    val busy = state is VoiceUiState.Transcribing
+    val accent = Color(0xFFE5484D)
+    val transition = rememberInfiniteTransition(label = "voice-pulse")
+    val ringScale by transition.animateFloat(
+        initialValue = 1f,
+        targetValue = 1.55f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+        label = "ring-scale",
+    )
+    val ringAlpha by transition.animateFloat(
+        initialValue = 0.45f,
+        targetValue = 0f,
+        animationSpec = infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Restart),
+        label = "ring-alpha",
+    )
+
+    Box(modifier = modifier.size(78.dp), contentAlignment = Alignment.Center) {
+        if (recording) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .scale(ringScale)
+                    .border(2.dp, accent.copy(alpha = ringAlpha), CircleShape),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .size(72.dp)
+                .shadow(elevation = 10.dp, shape = CircleShape, clip = false)
+                .clip(CircleShape)
+                .background(PanelBackground)
+                .border(1.dp, if (recording) accent else PanelBorder, CircleShape)
+                // 按住说话：下去就开录，松手就收。滑出去了（tryAwaitRelease 返回 false）
+                // 也照收不误，否则状态会卡在录音上。
+                .pointerInput(busy) {
+                    if (busy) return@pointerInput
+                    detectTapGestures(
+                        onPress = {
+                            onPress()
+                            tryAwaitRelease()
+                            onRelease()
+                        },
+                    )
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            when {
+                busy -> CircularProgressIndicator(
+                    modifier = Modifier.size(26.dp),
+                    strokeWidth = 2.5.dp,
+                    color = PanelTextSecondary,
+                )
+
+                recording -> Icon(
+                    imageVector = Icons.Rounded.Stop,
+                    contentDescription = "结束录音",
+                    tint = accent,
+                    modifier = Modifier.size(30.dp),
+                )
+
+                else -> Icon(
+                    imageVector = Icons.Rounded.Mic,
+                    contentDescription = "语音新建待办",
+                    tint = PanelTextPrimary,
+                    modifier = Modifier.size(30.dp),
+                )
+            }
+        }
+    }
+}
+
+/** 实时波形：越新的音量越靠右，旧值自然往左滚掉 */
+@Composable
+private fun VoiceWaveform(
+    amplitude: StateFlow<Float>,
+    modifier: Modifier = Modifier,
+) {
+    val barCount = 18
+    val bars = remember { mutableStateListOf<Float>().apply { repeat(barCount) { add(0f) } } }
+    LaunchedEffect(Unit) {
+        amplitude.collect { value ->
+            bars.removeAt(0)
+            bars.add(value.coerceIn(0f, 1f))
+        }
+    }
+    val waveColor = VoiceWaveColor
+
+    Canvas(modifier = modifier) {
+        val step = size.width / barCount
+        val barWidth = 3.dp.toPx()
+        val mid = size.height / 2f
+        bars.forEachIndexed { index, level ->
+            val barHeight = (size.height * (0.10f + level * 0.90f)).coerceAtLeast(barWidth)
+            val x = index * step + step / 2f
+            drawLine(
+                color = waveColor,
+                start = Offset(x, mid - barHeight / 2f),
+                end = Offset(x, mid + barHeight / 2f),
+                strokeWidth = barWidth,
+                cap = StrokeCap.Round,
+            )
+        }
+    }
+}
+
+/** 非极速版：先给一眼"听成了什么"，原文和标题都摆出来，改完再入库 */
+@Composable
+private fun VoicePreviewSheet(
+    preview: VoiceUiState.Preview,
+    onDismiss: () -> Unit,
+    onSave: (String) -> Unit,
+) {
+    var title by rememberSaveable(preview.title) { mutableStateOf(preview.title) }
+    var rawExpanded by rememberSaveable { mutableStateOf(false) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = PanelBackground,
+        dragHandle = null,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .padding(horizontal = 20.dp, vertical = 20.dp),
+        ) {
+            Text(
+                text = "听成这个",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = if (rawExpanded) preview.rawText else "原话：${preview.rawText}",
+                modifier = Modifier
+                    .padding(top = 6.dp)
+                    .clickable { rawExpanded = !rawExpanded },
+                color = PanelTextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = if (rawExpanded) 8 else 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            OutlinedTextField(
+                value = title,
+                onValueChange = { title = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 16.dp),
+                label = { Text("存入的待办标题") },
+                textStyle = MaterialTheme.typography.titleMedium,
+                maxLines = 3,
+                colors = whiteOutlinedFieldColors(),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 18.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("不要了")
+                }
+                Button(
+                    onClick = { onSave(title) },
+                    modifier = Modifier.weight(1f),
+                    enabled = title.isNotBlank(),
+                ) {
+                    Text("存入")
+                }
+            }
+        }
+    }
+}

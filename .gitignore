@@ -3,6 +3,9 @@
 *.aab
 *.jks
 *.keystore
+keystore.properties
+build-apk.bat
+LOCAL-SETUP.md
 .gradle
 .gradle-user-home
 /local.properties

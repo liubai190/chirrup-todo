@@ -8,6 +8,7 @@ import com.passheep.sticky_note.core.settings.DEFAULT_PLATFORM_URL
 import com.passheep.sticky_note.core.settings.PushType
 import com.passheep.sticky_note.core.settings.SettingsRepository
 import com.passheep.sticky_note.core.settings.ThemeMode
+import com.passheep.sticky_note.core.settings.TodoTextSize
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
@@ -37,9 +38,12 @@ class DataStoreSettingsRepository @Inject constructor(
             widgetThemeMode = preferences[PreferenceKeys.WidgetThemeMode].toThemeMode(),
             widgetTransparency = preferences[PreferenceKeys.WidgetTransparency] ?: 0.18f,
             widgetColorfulTextEnabled = preferences[PreferenceKeys.WidgetColorfulTextEnabled] ?: true,
+            todoTextSize = preferences[PreferenceKeys.TodoTextSize].toTodoTextSize(),
+            deepseekApiKey = preferences[PreferenceKeys.DeepseekApiKey].orEmpty(),
+            voiceFastMode = preferences[PreferenceKeys.VoiceFastMode] ?: false,
+            voiceLogEnabled = preferences[PreferenceKeys.VoiceLogEnabled] ?: true,
             defaultPushType = preferences[PreferenceKeys.DefaultPushType].toPushType(),
             defaultPushPageId = preferences[PreferenceKeys.DefaultPushPageId] ?: 1,
-            quickTodoDefaultTodayEnabled = preferences[PreferenceKeys.QuickTodoDefaultTodayEnabled] ?: false,
         )
     }
 
@@ -105,6 +109,22 @@ class DataStoreSettingsRepository @Inject constructor(
         dataStore.edit { it[PreferenceKeys.WidgetColorfulTextEnabled] = value }
     }
 
+    override suspend fun updateTodoTextSize(value: TodoTextSize) {
+        dataStore.edit { it[PreferenceKeys.TodoTextSize] = value.name }
+    }
+
+    override suspend fun updateDeepseekApiKey(value: String) {
+        dataStore.edit { it[PreferenceKeys.DeepseekApiKey] = value.trim() }
+    }
+
+    override suspend fun updateVoiceFastMode(value: Boolean) {
+        dataStore.edit { it[PreferenceKeys.VoiceFastMode] = value }
+    }
+
+    override suspend fun updateVoiceLogEnabled(value: Boolean) {
+        dataStore.edit { it[PreferenceKeys.VoiceLogEnabled] = value }
+    }
+
     override suspend fun updateDefaultPushType(value: PushType) {
         dataStore.edit { it[PreferenceKeys.DefaultPushType] = value.name }
     }
@@ -113,13 +133,13 @@ class DataStoreSettingsRepository @Inject constructor(
         dataStore.edit { it[PreferenceKeys.DefaultPushPageId] = value.coerceIn(1, 5) }
     }
 
-    override suspend fun updateQuickTodoDefaultTodayEnabled(value: Boolean) {
-        dataStore.edit { it[PreferenceKeys.QuickTodoDefaultTodayEnabled] = value }
-    }
 }
 
 private fun String?.toThemeMode(): ThemeMode =
     ThemeMode.entries.firstOrNull { it.name == this } ?: ThemeMode.SYSTEM
+
+private fun String?.toTodoTextSize(): TodoTextSize =
+    TodoTextSize.entries.firstOrNull { it.name == this } ?: TodoTextSize.AUTO
 
 private fun String?.toPushType(): PushType =
     PushType.entries.firstOrNull { it.name == this } ?: PushType.STRUCTURED_TEXT

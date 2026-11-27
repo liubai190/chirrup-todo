@@ -1,5 +1,6 @@
 ﻿package com.passheep.sticky_note
 
+import android.content.Context
 import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -10,29 +11,38 @@ import com.passheep.sticky_note.core.settings.AppSettings
 import com.passheep.sticky_note.core.settings.DEFAULT_PLATFORM_URL
 import com.passheep.sticky_note.core.settings.SettingsRepository
 import com.passheep.sticky_note.core.settings.ThemeMode
+import com.passheep.sticky_note.core.settings.TodoTextSize
 import com.passheep.sticky_note.data.cloud.CloudTodoStore
+import com.passheep.sticky_note.data.remote.DeepSeekClient
 import com.passheep.sticky_note.data.sync.SyncScheduler
 import com.passheep.sticky_note.feature.app.AppRoute
 import com.passheep.sticky_note.feature.app.AppUiState
 import com.passheep.sticky_note.feature.app.MainEvent
-import com.passheep.sticky_note.feature.app.QuickTodoDraft
 import com.passheep.sticky_note.feature.app.TodoEditDraft
 import com.passheep.sticky_note.feature.app.TodoFilter
+import com.passheep.sticky_note.voice.VoiceLogStore
+import com.passheep.sticky_note.voice.VoiceRecorder
+import com.passheep.sticky_note.voice.VoiceUiState
 import com.passheep.sticky_note.widget.WidgetUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
+import dagger.hilt.android.qualifiers.ApplicationContext
 import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeParseException
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
@@ -40,6 +50,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 @HiltViewModel
@@ -48,14 +60,39 @@ class MainViewModel @Inject constructor(
     private val cloudTodoStore: CloudTodoStore,
     private val syncScheduler: SyncScheduler,
     private val widgetUpdater: WidgetUpdater,
+    private val deepSeekClient: DeepSeekClient,
+    @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
     private val todoFilter = MutableStateFlow(TodoFilter.ALL)
-    private val quickDraft = MutableStateFlow(QuickTodoDraft())
     private val editDraft = MutableStateFlow<TodoEditDraft?>(null)
     private val refreshingTodos = MutableStateFlow(false)
     private val refreshingDevices = MutableStateFlow(false)
     private val testingConnection = MutableStateFlow(false)
+
+    // ---- 语音输入 ----
+    private val voiceRecorder = VoiceRecorder()
+    private val voiceLogStore = VoiceLogStore(appContext)
+    private val _voiceState = MutableStateFlow<VoiceUiState>(VoiceUiState.Idle)
+    val voiceState: StateFlow<VoiceUiState> = _voiceState.asStateFlow()
+    val voiceAmplitude: StateFlow<Float> = voiceRecorder.amplitude
+    private val _voiceLogSummary = MutableStateFlow(VoiceLogStore.Summary(0, 0, 0))
+    val voiceLogSummary: StateFlow<VoiceLogStore.Summary> = _voiceLogSummary.asStateFlow()
+    private var voiceTimerJob: Job? = null
+    private var voiceStamp: String? = null
+    /** 手指还按在圆钮上（含「已按下、录音还没真正开起来」的这段） */
+    private var voicePressActive = false
+    /** 手指比录音启动先松开，等启动完成立刻收尾 */
+    private var voiceReleasePending = false
+
+    /** 密钥连通性测试：测试中 / 上一次的结论都放这儿，设置页直接读 */
+    private data class DeepseekTestState(
+        val testing: Boolean = false,
+        val message: String? = null,
+        val ok: Boolean = false,
+    )
+
+    private val deepseekTest = MutableStateFlow(DeepseekTestState())
 
     private val mutableEvents = MutableSharedFlow<MainEvent>(
         replay = 0,
@@ -87,11 +124,11 @@ class MainViewModel @Inject constructor(
         .combine(testingConnection) { (partial, isRefreshingDevices), isTesting ->
             Triple(partial, isRefreshingDevices, isTesting)
         }
-        .combine(quickDraft) { triple, quick ->
-            triple to quick
+        .combine(editDraft) { (partial, isRefreshingDevices, isTesting), editor ->
+            Triple(partial, isRefreshingDevices, isTesting) to editor
         }
-        .combine(editDraft) { (triple, quick), editor ->
-            val (partial, isRefreshingDevices, isTesting) = triple
+        .combine(deepseekTest) { (packed, editor), test ->
+            val (partial, isRefreshingDevices, isTesting) = packed
             AppUiState(
                 themeMode = partial.settings.themeMode,
                 widgetThemeMode = partial.settings.widgetThemeMode,
@@ -104,14 +141,19 @@ class MainViewModel @Inject constructor(
                 selectedDeviceName = partial.settings.selectedDeviceName,
                 widgetTransparency = partial.settings.widgetTransparency,
                 widgetColorfulTextEnabled = partial.settings.widgetColorfulTextEnabled,
-                quickTodoDefaultTodayEnabled = partial.settings.quickTodoDefaultTodayEnabled,
+                todoTextSize = partial.settings.todoTextSize,
+                deepseekApiKey = partial.settings.deepseekApiKey,
+                deepseekTesting = test.testing,
+                deepseekTestMessage = test.message,
+                deepseekTestOk = test.ok,
+                voiceFastMode = partial.settings.voiceFastMode,
+                voiceLogEnabled = partial.settings.voiceLogEnabled,
                 todos = partial.todos,
                 devices = partial.devices,
                 todoFilter = partial.filter,
                 isRefreshingTodos = partial.isRefreshingTodos,
                 isRefreshingDevices = isRefreshingDevices,
                 isTestingConnection = isTesting,
-                quickDraft = quick,
                 editDraft = editor,
             )
         }
@@ -122,22 +164,6 @@ class MainViewModel @Inject constructor(
         initialValue = AppUiState(),
     )
 
-    init {
-        viewModelScope.launch {
-            settingsRepository.settings
-                .map { it.quickTodoDefaultTodayEnabled }
-                .distinctUntilChanged()
-                .collect { enabled ->
-                    quickDraft.update { current ->
-                        applyQuickDefaultDueDateIfSafe(
-                            draft = current,
-                            defaultTodayEnabled = enabled,
-                        )
-                    }
-                }
-        }
-    }
-
     fun onPageEntered(route: String) {
         Log.d(TAG, "onPageEntered route=$route")
         when (route) {
@@ -146,6 +172,8 @@ class MainViewModel @Inject constructor(
                 showConfigToast = false,
                 showFailureToast = true,
             )
+
+            AppRoute.SETTINGS.route -> refreshVoiceLogSummary()
 
             AppRoute.DEVICE_SWITCH.route -> {
                 viewModelScope.launch {
@@ -167,79 +195,12 @@ class MainViewModel @Inject constructor(
         todoFilter.value = filter
     }
 
-    fun updateQuickTitle(value: String) {
-        quickDraft.update { it.copy(title = value) }
-    }
-
-    fun updateQuickDescription(value: String) {
-        quickDraft.update { it.copy(description = value) }
-    }
-
-    fun updateQuickDueDate(value: LocalDate?) {
-        quickDraft.update { current ->
-            current.copy(
-                dueDate = value,
-                repeatMonth = if (current.repeatType == RepeatType.YEARLY) value?.monthValue ?: current.repeatMonth else current.repeatMonth,
-                repeatDay = when (current.repeatType) {
-                    RepeatType.MONTHLY, RepeatType.YEARLY -> value?.dayOfMonth ?: current.repeatDay
-                    else -> current.repeatDay
-                },
-                repeatWeekday = if (current.repeatType == RepeatType.WEEKLY) value?.toWeekdayValue() ?: current.repeatWeekday else current.repeatWeekday,
-            )
-        }
-    }
-
-    fun updateQuickDueTimeText(value: String) {
-        quickDraft.update { it.copy(dueTimeText = value) }
-    }
-
-    fun updateQuickPriority(value: Int) {
-        quickDraft.update { it.copy(priority = value.coerceIn(0, 2)) }
-    }
-
-    fun updateQuickRepeatType(value: RepeatType?) {
-        quickDraft.update { current -> current.withRepeatType(value) }
-    }
-
-    fun updateQuickRepeatWeekday(value: Int?) {
-        quickDraft.update { it.copy(repeatWeekday = value?.coerceIn(0, 6)) }
-    }
-
-    fun updateQuickRepeatMonth(value: Int?) {
-        quickDraft.update { it.copy(repeatMonth = value?.coerceIn(1, 12)) }
-    }
-
-    fun updateQuickRepeatDay(value: Int?) {
-        quickDraft.update { it.copy(repeatDay = value?.coerceIn(1, 31)) }
-    }
-
-    fun submitQuickTodo() {
-        val draft = quickDraft.value
-        val input = runCatching { draft.toTodoDraftInput() }.getOrElse { error ->
-            emitToast(error.message ?: "请先填写完整的待办信息")
-            return
-        }
-        viewModelScope.launch {
-            Log.d(TAG, "submitQuickTodo title=${draft.title}")
-            runCatching { cloudTodoStore.createTodo(input) }
-                .onSuccess {
-                    val settings = settingsRepository.settings.first()
-                    quickDraft.value = defaultQuickTodoDraft(settings.quickTodoDefaultTodayEnabled)
-                    emitToast("已创建待办")
-                }
-                .onFailure { error ->
-                    Log.e(TAG, "submitQuickTodo failed", error)
-                    emitToast(error.toUserMessage("新增失败，请检查网络或密钥"))
-                }
-        }
-    }
-
     fun openQuickEditor() {
         viewModelScope.launch {
             val settings = settingsRepository.settings.first()
-            editDraft.value = quickDraft.value.toEditorDraft(
+            editDraft.value = newTodoDraft(
                 deviceName = settings.selectedDeviceName ?: settings.selectedDeviceId.orEmpty(),
-            )
+            ).normalized()
             Log.d(TAG, "openQuickEditor")
         }
     }
@@ -290,10 +251,6 @@ class MainViewModel @Inject constructor(
                 }
             }.onSuccess {
                 editDraft.value = null
-                if (draft.isFromQuickComposer) {
-                    val settings = settingsRepository.settings.first()
-                    quickDraft.value = defaultQuickTodoDraft(settings.quickTodoDefaultTodayEnabled)
-                }
                 emitToast(if (isCreateMode) "已创建待办" else "已保存修改")
             }.onFailure { error ->
                 Log.e(TAG, "saveTodoEditor failed remoteId=${draft.remoteId}", error)
@@ -330,10 +287,6 @@ class MainViewModel @Inject constructor(
                     emitToast(error.toUserMessage("删除失败"))
                 }
         }
-    }
-
-    fun refreshTodosManually() {
-        refreshTodos(reason = "manual_refresh", showConfigToast = true, showFailureToast = true)
     }
 
     fun refreshDevicesManually() {
@@ -388,6 +341,260 @@ class MainViewModel @Inject constructor(
         }
     }
 
+    fun setTodoTextSize(value: TodoTextSize) {
+        viewModelScope.launch {
+            settingsRepository.updateTodoTextSize(value)
+        }
+    }
+
+    fun setDeepseekApiKey(value: String) {
+        viewModelScope.launch {
+            settingsRepository.updateDeepseekApiKey(value.trim())
+        }
+    }
+
+    /**
+     * 点「测试连接」：先把框里现在这串存下来，再拿它去打余额接口。
+     * 顺手把「测试通过」这一事实写进状态 —— 用户不用录一段话才知道密钥对不对。
+     */
+    fun checkDeepseekKey(rawKey: String) {
+        val key = rawKey.trim()
+        if (key.isBlank()) {
+            deepseekTest.value = DeepseekTestState(message = "先把密钥填上", ok = false)
+            return
+        }
+        if (deepseekTest.value.testing) return
+        viewModelScope.launch {
+            deepseekTest.value = DeepseekTestState(testing = true)
+            runCatching {
+                settingsRepository.updateDeepseekApiKey(key)
+                deepSeekClient.checkKey(key)
+            }.onSuccess { status ->
+                Log.d(TAG, "checkDeepseekKey ok=${status.ok} msg=${status.message}")
+                deepseekTest.value = DeepseekTestState(message = status.message, ok = status.ok)
+            }.onFailure { error ->
+                Log.e(TAG, "checkDeepseekKey failed", error)
+                deepseekTest.value = DeepseekTestState(
+                    message = error.message ?: "测试失败",
+                    ok = false,
+                )
+            }
+        }
+    }
+
+    /** 改了密钥就把上次的测试结论清掉，免得「连接正常」挂在旧密钥上骗人 */
+    fun clearDeepseekTest() {
+        if (deepseekTest.value != DeepseekTestState()) {
+            deepseekTest.value = DeepseekTestState()
+        }
+    }
+
+    fun setVoiceFastMode(value: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updateVoiceFastMode(value)
+        }
+    }
+
+    fun setVoiceLogEnabled(value: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updateVoiceLogEnabled(value)
+        }
+    }
+
+    fun refreshVoiceLogSummary() {
+        viewModelScope.launch {
+            _voiceLogSummary.value = withContext(Dispatchers.IO) { voiceLogStore.summary() }
+        }
+    }
+
+    /** 导出语料 zip 到手机 Download 目录，方便拿回来做效果比对 */
+    fun exportVoiceLog() {
+        viewModelScope.launch {
+            val message = withContext(Dispatchers.IO) { voiceLogStore.exportZip() }
+            emitToast(message)
+            refreshVoiceLogSummary()
+        }
+    }
+
+    /**
+     * 按住说话：按下去开始，松手停。
+     *
+     * 坑在启动是异步的（要读设置、开麦克风，几十毫秒）。手快的话松手会比启动先到，
+     * 那时 state 还是 Idle，直接调 stop 会被 return 掉，录音就永远停不下来。
+     * 所以用 voiceReleasePending 记住「人已经松手了」，等启动完成立刻补一刀。
+     */
+    fun onVoicePress() {
+        if (voicePressActive) return
+        if (_voiceState.value !is VoiceUiState.Idle) return
+        voicePressActive = true
+        voiceReleasePending = false
+        viewModelScope.launch {
+            val started = startVoiceRecordingNow()
+            voicePressActive = false
+            if (started && voiceReleasePending) {
+                voiceReleasePending = false
+                stopVoiceAndTranscribe()
+            }
+        }
+    }
+
+    fun onVoiceRelease() {
+        when {
+            _voiceState.value is VoiceUiState.Recording -> stopVoiceAndTranscribe()
+            voicePressActive -> voiceReleasePending = true
+            else -> Unit
+        }
+    }
+
+    /** @return 是否真的开始录了。没开始就别指望 stop 能收到东西 */
+    private suspend fun startVoiceRecordingNow(): Boolean {
+        val settings = settingsRepository.settings.first()
+        if (settings.deepseekApiKey.isBlank()) {
+            emitToast("先在设置里填写 DeepSeek 密钥")
+            return false
+        }
+        if (!settings.hasCloudConfig()) {
+            emitToast("先完成平台配置，语音只负责输入，入库还得靠平台")
+            return false
+        }
+        if (!voiceRecorder.start()) {
+            emitToast("麦克风打不开，可能被别的应用占用了")
+            return false
+        }
+        voiceStamp = voiceLogStore.nowStamp()
+        _voiceState.value = VoiceUiState.Recording
+        voiceTimerJob?.cancel()
+        voiceTimerJob = viewModelScope.launch {
+            delay(MAX_VOICE_MS)
+            if (_voiceState.value is VoiceUiState.Recording) {
+                emitToast("已经 60 秒，先按这段识别")
+                stopVoiceAndTranscribe()
+            }
+        }
+        return true
+    }
+
+    fun stopVoiceAndTranscribe() {
+        if (_voiceState.value !is VoiceUiState.Recording) return
+        voiceTimerJob?.cancel()
+        val clip = voiceRecorder.stop()
+        if (clip == null || clip.durationMs < 300L) {
+            _voiceState.value = VoiceUiState.Idle
+            emitToast("没录到声音")
+            return
+        }
+        _voiceState.value = VoiceUiState.Transcribing
+        viewModelScope.launch {
+            val startedAt = System.currentTimeMillis()
+            val settings = settingsRepository.settings.first()
+            val stamp = voiceStamp ?: voiceLogStore.nowStamp()
+            val audioName = if (settings.voiceLogEnabled) {
+                withContext(Dispatchers.IO) { voiceLogStore.saveAudio(clip.wav, stamp) }
+            } else {
+                null
+            }
+            var raw = ""
+            runCatching {
+                raw = deepSeekClient.transcribe(settings.deepseekApiKey, clip.wav)
+                deepSeekClient.polish(settings.deepseekApiKey, raw).title
+            }.onSuccess { title ->
+                Log.d(TAG, "voice ok dur=${clip.durationMs} raw=$raw title=$title")
+                if (settings.voiceLogEnabled) {
+                    voiceLogStore.append(
+                        VoiceLogStore.Entry(
+                            at = LocalDateTime.now().toString(),
+                            durationMs = clip.durationMs,
+                            asrText = raw,
+                            title = title,
+                            fastMode = settings.voiceFastMode,
+                            audio = audioName,
+                            latencyMs = System.currentTimeMillis() - startedAt,
+                        ),
+                    )
+                    refreshVoiceLogSummary()
+                }
+                if (settings.voiceFastMode) {
+                    _voiceState.value = VoiceUiState.Idle
+                    createVoiceTodo(title)
+                } else {
+                    _voiceState.value = VoiceUiState.Preview(rawText = raw, title = title)
+                }
+            }.onFailure { error ->
+                Log.e(TAG, "voice failed", error)
+                if (settings.voiceLogEnabled) {
+                    voiceLogStore.append(
+                        VoiceLogStore.Entry(
+                            at = LocalDateTime.now().toString(),
+                            durationMs = clip.durationMs,
+                            asrText = raw,
+                            title = "",
+                            fastMode = settings.voiceFastMode,
+                            audio = audioName,
+                            latencyMs = System.currentTimeMillis() - startedAt,
+                            error = error.message ?: "unknown",
+                        ),
+                    )
+                    refreshVoiceLogSummary()
+                }
+                _voiceState.value = VoiceUiState.Idle
+                emitToast(error.message ?: "语音识别失败")
+            }
+        }
+    }
+
+    fun cancelVoiceRecording() {
+        voiceTimerJob?.cancel()
+        voiceRecorder.cancel()
+        _voiceState.value = VoiceUiState.Idle
+    }
+
+    fun dismissVoicePreview() {
+        _voiceState.value = VoiceUiState.Idle
+    }
+
+    fun saveVoiceTitle(title: String) {
+        val preview = _voiceState.value as? VoiceUiState.Preview ?: return
+        val finalTitle = title.trim().ifBlank { preview.title.trim() }
+        if (finalTitle.isBlank()) {
+            emitToast("标题不能为空")
+            return
+        }
+        _voiceState.value = VoiceUiState.Idle
+        createVoiceTodo(finalTitle)
+    }
+
+    private fun createVoiceTodo(title: String) {
+        viewModelScope.launch {
+            runCatching {
+                cloudTodoStore.createTodo(
+                    TodoDraftInput(
+                        title = title,
+                        description = "",
+                        dueDate = null,
+                        dueTime = null,
+                        repeatType = RepeatType.NONE,
+                        repeatWeekday = null,
+                        repeatMonth = null,
+                        repeatDay = null,
+                        priority = 0,
+                        deviceId = null,
+                    ),
+                )
+            }.onSuccess {
+                emitToast("已添加：$title")
+                widgetUpdater.refreshAllAsync()
+            }.onFailure { error ->
+                Log.e(TAG, "createVoiceTodo failed", error)
+                emitToast(error.toUserMessage("创建失败，检查网络或平台密钥"))
+            }
+        }
+    }
+
+    override fun onCleared() {
+        voiceRecorder.cancel()
+        super.onCleared()
+    }
+
     fun setWidgetThemeMode(value: ThemeMode) {
         viewModelScope.launch {
             settingsRepository.updateWidgetThemeMode(value)
@@ -406,18 +613,6 @@ class MainViewModel @Inject constructor(
         viewModelScope.launch {
             settingsRepository.updateWidgetColorfulTextEnabled(value)
             widgetUpdater.refreshAll()
-        }
-    }
-
-    fun setQuickTodoDefaultTodayEnabled(value: Boolean) {
-        viewModelScope.launch {
-            settingsRepository.updateQuickTodoDefaultTodayEnabled(value)
-            quickDraft.update { current ->
-                applyQuickDefaultDueDateIfSafe(
-                    draft = current,
-                    defaultTodayEnabled = value,
-                )
-            }
         }
     }
 
@@ -576,6 +771,9 @@ class MainViewModel @Inject constructor(
 
     private companion object {
         const val TAG = "StickyNoteVM"
+
+        /** 单段录音上限：ASR 支持 120 秒，但待办一句话用不到那么长 */
+        const val MAX_VOICE_MS = 60_000L
     }
 }
 
@@ -590,37 +788,16 @@ private data class PartialUiState(
 private fun AppSettings.hasCloudConfig(): Boolean =
     platformEnabled && platformUrl.normalizePlatformUrlOrDefault().isNotBlank() && apiKey.isNotBlank()
 
-private val QuickDraftZoneId: ZoneId = ZoneId.of("Asia/Shanghai")
 
-private fun defaultQuickTodoDraft(defaultTodayEnabled: Boolean): QuickTodoDraft {
-    val dueDate = if (defaultTodayEnabled) LocalDate.now(QuickDraftZoneId) else null
-    return QuickTodoDraft(dueDate = dueDate)
-}
-
-private fun applyQuickDefaultDueDateIfSafe(
-    draft: QuickTodoDraft,
-    defaultTodayEnabled: Boolean,
-): QuickTodoDraft {
-    if (!draft.isUntouchedForDefaultDueDate()) {
-        return draft
-    }
-    val today = LocalDate.now(QuickDraftZoneId)
-    if (draft.dueDate != null && draft.dueDate != today) {
-        return draft
-    }
-    val targetDueDate = if (defaultTodayEnabled) today else null
-    return if (draft.dueDate == targetDueDate) draft else draft.copy(dueDate = targetDueDate)
-}
-
-private fun QuickTodoDraft.isUntouchedForDefaultDueDate(): Boolean =
-    title.isBlank() &&
-        description.isBlank() &&
-        dueTimeText.isBlank() &&
-        priority == 0 &&
-        repeatType == RepeatType.NONE &&
-        repeatWeekday == null &&
-        repeatMonth == null &&
-        repeatDay == null
+/**
+ * 新建待办的空白草稿：不带任何默认截止日期。
+ */
+private fun newTodoDraft(deviceName: String): TodoEditDraft = TodoEditDraft(
+    dueDate = null,
+    deviceName = deviceName,
+    createdAtLabel = "创建后生成",
+    isCreateMode = true,
+)
 
 private fun String.normalizePlatformUrl(): String = trim().trimEnd('/')
 
@@ -629,38 +806,6 @@ private fun String.normalizePlatformUrlOrDefault(): String =
 
 private fun Throwable.toUserMessage(defaultMessage: String): String =
     message?.takeIf { it.isNotBlank() } ?: defaultMessage
-
-private fun QuickTodoDraft.toTodoDraftInput(): TodoDraftInput {
-    require(title.trim().isNotBlank()) { "请输入待办标题" }
-    return TodoDraftInput(
-        title = title.trim(),
-        description = description.trim(),
-        dueDate = dueDate,
-        dueTime = dueTimeText.trim().takeIf { it.isNotEmpty() }?.parseTime("时间格式请使用 HH:mm"),
-        repeatType = repeatType,
-        repeatWeekday = if (repeatType == RepeatType.WEEKLY) repeatWeekday else null,
-        repeatMonth = if (repeatType == RepeatType.YEARLY) repeatMonth else null,
-        repeatDay = if (repeatType == RepeatType.MONTHLY || repeatType == RepeatType.YEARLY) repeatDay else null,
-        priority = priority.coerceIn(0, 2),
-        deviceId = null,
-    )
-}
-
-private fun QuickTodoDraft.toEditorDraft(deviceName: String): TodoEditDraft = TodoEditDraft(
-    title = title,
-    description = description,
-    dueDate = dueDate,
-    dueTimeText = dueTimeText,
-    priority = priority,
-    repeatType = repeatType,
-    repeatWeekday = repeatWeekday,
-    repeatMonth = repeatMonth,
-    repeatDay = repeatDay,
-    deviceName = deviceName,
-    createdAtLabel = "创建后生成",
-    isCreateMode = true,
-    isFromQuickComposer = true,
-).normalized()
 
 private fun Todo.toEditorDraft(): TodoEditDraft = TodoEditDraft(
     localId = localId,
@@ -683,7 +828,6 @@ private fun Todo.toEditorDraft(): TodoEditDraft = TodoEditDraft(
             .toString()
             .replace('T', ' '),
     isCreateMode = false,
-    isFromQuickComposer = false,
 ).normalized()
 
 private fun TodoEditDraft.toTodoDraftInput(): TodoDraftInput {
@@ -710,46 +854,6 @@ private fun TodoEditDraft.toTodoDraftInput(): TodoDraftInput {
         priority = priority.coerceIn(0, 2),
         deviceId = null,
     )
-}
-
-private fun QuickTodoDraft.withRepeatType(type: RepeatType?): QuickTodoDraft {
-    val sourceDate = dueDate ?: LocalDate.now()
-    return when (type) {
-        RepeatType.WEEKLY -> copy(
-            repeatType = type,
-            repeatWeekday = repeatWeekday ?: sourceDate.toWeekdayValue(),
-            repeatMonth = null,
-            repeatDay = null,
-        )
-
-        RepeatType.MONTHLY -> copy(
-            repeatType = type,
-            repeatWeekday = null,
-            repeatMonth = null,
-            repeatDay = repeatDay ?: sourceDate.dayOfMonth,
-        )
-
-        RepeatType.YEARLY -> copy(
-            repeatType = type,
-            repeatWeekday = null,
-            repeatMonth = repeatMonth ?: sourceDate.monthValue,
-            repeatDay = repeatDay ?: sourceDate.dayOfMonth,
-        )
-
-        RepeatType.DAILY, RepeatType.NONE -> copy(
-            repeatType = type,
-            repeatWeekday = null,
-            repeatMonth = null,
-            repeatDay = null,
-        )
-
-        null -> copy(
-            repeatType = null,
-            repeatWeekday = null,
-            repeatMonth = null,
-            repeatDay = null,
-        )
-    }
 }
 
 private fun TodoEditDraft.normalized(): TodoEditDraft {

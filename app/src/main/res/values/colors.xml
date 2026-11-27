@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 自适应图标底色：浅灰，好让白色机身透出来 -->
+    <color name="ic_launcher_background">#F0F0F0</color>
+</resources>

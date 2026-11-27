@@ -5,10 +5,8 @@ import com.passheep.sticky_note.core.model.RepeatType
 import com.passheep.sticky_note.core.model.Todo
 import com.passheep.sticky_note.core.settings.DEFAULT_PLATFORM_URL
 import com.passheep.sticky_note.core.settings.ThemeMode
+import com.passheep.sticky_note.core.settings.TodoTextSize
 import java.time.LocalDate
-import java.time.ZoneId
-
-private val AppBeijingZoneId: ZoneId = ZoneId.of("Asia/Shanghai")
 
 enum class AppRoute(
     val route: String,
@@ -16,6 +14,8 @@ enum class AppRoute(
 ) {
     TODOS("todos", "待办清单"),
     SETTINGS("settings", "设置中心"),
+    API_SETTINGS("api_settings", "API 设置"),
+    STYLE_SETTINGS("style_settings", "样式与字号"),
     ABOUT("about", "关于软件"),
     DEVICE_SWITCH("device_switch", "切换设备"),
 }
@@ -26,7 +26,9 @@ enum class TodoFilter {
     COMPLETED,
 }
 
-data class QuickTodoDraft(
+data class TodoEditDraft(
+    val localId: String? = null,
+    val remoteId: Long? = null,
     val title: String = "",
     val description: String = "",
     val dueDate: LocalDate? = null,
@@ -36,24 +38,9 @@ data class QuickTodoDraft(
     val repeatWeekday: Int? = null,
     val repeatMonth: Int? = null,
     val repeatDay: Int? = null,
-)
-
-data class TodoEditDraft(
-    val localId: String? = null,
-    val remoteId: Long? = null,
-    val title: String = "",
-    val description: String = "",
-    val dueDate: LocalDate? = LocalDate.now(AppBeijingZoneId),
-    val dueTimeText: String = "",
-    val priority: Int = 0,
-    val repeatType: RepeatType? = RepeatType.NONE,
-    val repeatWeekday: Int? = null,
-    val repeatMonth: Int? = null,
-    val repeatDay: Int? = null,
     val deviceName: String = "",
     val createdAtLabel: String = "",
     val isCreateMode: Boolean = false,
-    val isFromQuickComposer: Boolean = false,
 )
 
 data class AppUiState(
@@ -68,14 +55,19 @@ data class AppUiState(
     val selectedDeviceName: String? = null,
     val widgetTransparency: Float = 0.18f,
     val widgetColorfulTextEnabled: Boolean = true,
-    val quickTodoDefaultTodayEnabled: Boolean = false,
+    val todoTextSize: TodoTextSize = TodoTextSize.AUTO,
+    val deepseekApiKey: String = "",
+    val deepseekTesting: Boolean = false,
+    val deepseekTestMessage: String? = null,
+    val deepseekTestOk: Boolean = false,
+    val voiceFastMode: Boolean = false,
+    val voiceLogEnabled: Boolean = true,
     val todos: List<Todo> = emptyList(),
     val devices: List<Device> = emptyList(),
     val todoFilter: TodoFilter = TodoFilter.ALL,
     val isRefreshingTodos: Boolean = false,
     val isRefreshingDevices: Boolean = false,
     val isTestingConnection: Boolean = false,
-    val quickDraft: QuickTodoDraft = QuickTodoDraft(),
     val editDraft: TodoEditDraft? = null,
 ) {
     val filteredTodos: List<Todo>
