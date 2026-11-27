@@ -1926,6 +1926,38 @@ private fun AboutPage() {
                 )
             }
         }
+        item {
+            WhiteSection {
+                AboutRow("原软件", "智能便利贴")
+                AboutRow("原作者", "PASSHEEP")
+                AboutLinkRow(
+                    label = "原项目",
+                    value = "GitHub",
+                    onClick = { uriHandler.openUri("https://github.com/passheep/android_sticky_note") },
+                )
+            }
+        }
+        item {
+            WhiteSection {
+                Text("相关链接", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                OutlinedButton(
+                    onClick = { uriHandler.openUri("https://cloud.zectrix.com") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 14.dp),
+                ) {
+                    Text("极趣云平台")
+                }
+                OutlinedButton(
+                    onClick = { uriHandler.openUri("https://wiki.zectrix.com") },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                ) {
+                    Text("极趣科技-Wiki")
+                }
+            }
+        }
     }
 }
 
