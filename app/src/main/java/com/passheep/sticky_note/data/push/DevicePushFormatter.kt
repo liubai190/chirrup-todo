@@ -6,11 +6,11 @@ import java.time.format.DateTimeFormatter
 
 internal fun formatTodosAsText(todos: List<Todo>): String {
     if (todos.isEmpty()) {
-        return "极趣待办\n\n当前没有待办。"
+        return "极雀待办\n\n当前没有待办。"
     }
 
     return buildString {
-        appendLine("极趣待办")
+        appendLine("极雀待办")
         appendLine()
         todos.forEachIndexed { index, todo ->
             append(index + 1)
@@ -33,10 +33,10 @@ internal fun formatTodosAsText(todos: List<Todo>): String {
 
 internal fun formatTodosAsStructured(todos: List<Todo>): Pair<String, String> {
     if (todos.isEmpty()) {
-        return "极趣待办" to "当前没有待办。"
+        return "极雀待办" to "当前没有待办。"
     }
 
-    val title = "极趣待办 · ${todos.size} 条待办"
+    val title = "极雀待办 · ${todos.size} 条待办"
     val body = buildString {
         todos.forEach { todo ->
             append("• ")

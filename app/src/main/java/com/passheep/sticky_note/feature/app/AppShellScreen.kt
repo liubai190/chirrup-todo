@@ -254,7 +254,7 @@ fun StickyNoteAppShell(
                 TopAppBar(
                     title = {
                         Text(
-                            text = AppRoute.entries.firstOrNull { it.route == currentRoute }?.title ?: "极趣待办",
+                            text = AppRoute.entries.firstOrNull { it.route == currentRoute }?.title ?: "极雀待办",
                             fontWeight = FontWeight.SemiBold,
                         )
                     },
@@ -1320,7 +1320,7 @@ private fun ApiSettingsPage(
             WhiteSection {
                 SheetTitle("设备接口")
                 Text(
-                    text = "极趣待办连接的云端平台。开启后待办页面与设备页面都直接读云端接口。",
+                    text = "极雀待办连接的云端平台。开启后待办页面与设备页面都直接读云端接口。",
                     modifier = Modifier.padding(top = 6.dp),
                     color = PanelTextSecondary,
                     style = MaterialTheme.typography.bodySmall,

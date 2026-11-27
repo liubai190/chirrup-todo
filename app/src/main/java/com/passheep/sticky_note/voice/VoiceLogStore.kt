@@ -112,7 +112,7 @@ class VoiceLogStore(private val context: Context) {
             zip.putNextEntry(ZipEntry("README.txt"))
             zip.write(
                 """
-                极趣待办 语音语料包
+                极雀待办 语音语料包
                 --------------------
                 voice_log.jsonl  每行一条 JSON：
                   at         发生时间
