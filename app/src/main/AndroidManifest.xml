@@ -26,6 +26,23 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".feature.process.ProcessTextActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/process_text_action"
+            android:theme="@style/Theme.StickyNote.Transparent"
+            android:windowSoftInputMode="adjustResize">
+            <!-- 选中文字后的系统菜单入口（跟「便签」「百度地图」那几家同一个机制） -->
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".widget.StickyNoteWidgetReceiver"
             android:exported="true"

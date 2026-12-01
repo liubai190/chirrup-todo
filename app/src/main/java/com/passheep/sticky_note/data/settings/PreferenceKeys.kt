@@ -20,6 +20,7 @@ object PreferenceKeys {
     val WidgetTransparency = floatPreferencesKey("widget_transparency")
     val WidgetColorfulTextEnabled = booleanPreferencesKey("widget_colorful_text_enabled")
     val TodoTextSize = stringPreferencesKey("todo_text_size")
+    val AutoFocusCreateTitle = booleanPreferencesKey("auto_focus_create_title")
     val DeepseekApiKey = stringPreferencesKey("deepseek_api_key")
     val VoiceFastMode = booleanPreferencesKey("voice_fast_mode")
     val VoiceLogEnabled = booleanPreferencesKey("voice_log_enabled")

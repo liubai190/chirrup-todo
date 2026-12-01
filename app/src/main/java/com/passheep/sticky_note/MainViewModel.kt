@@ -142,6 +142,7 @@ class MainViewModel @Inject constructor(
                 widgetTransparency = partial.settings.widgetTransparency,
                 widgetColorfulTextEnabled = partial.settings.widgetColorfulTextEnabled,
                 todoTextSize = partial.settings.todoTextSize,
+                autoFocusCreateTitle = partial.settings.autoFocusCreateTitle,
                 deepseekApiKey = partial.settings.deepseekApiKey,
                 deepseekTesting = test.testing,
                 deepseekTestMessage = test.message,
@@ -195,13 +196,17 @@ class MainViewModel @Inject constructor(
         todoFilter.value = filter
     }
 
-    fun openQuickEditor() {
+    /**
+     * 打开新建弹窗。initialTitle 用于「选中文字 → 添加到极雀待办」那条链路，
+     * 过来时标题已经填好，用户只需挑日期或直接点保存。
+     */
+    fun openQuickEditor(initialTitle: String? = null) {
         viewModelScope.launch {
             val settings = settingsRepository.settings.first()
             editDraft.value = newTodoDraft(
                 deviceName = settings.selectedDeviceName ?: settings.selectedDeviceId.orEmpty(),
-            ).normalized()
-            Log.d(TAG, "openQuickEditor")
+            ).copy(title = initialTitle?.trim().orEmpty()).normalized()
+            Log.d(TAG, "openQuickEditor prefill=${!initialTitle.isNullOrBlank()}")
         }
     }
 
@@ -344,6 +349,12 @@ class MainViewModel @Inject constructor(
     fun setTodoTextSize(value: TodoTextSize) {
         viewModelScope.launch {
             settingsRepository.updateTodoTextSize(value)
+        }
+    }
+
+    fun setAutoFocusCreateTitle(value: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.updateAutoFocusCreateTitle(value)
         }
     }
 
@@ -804,8 +815,23 @@ private fun String.normalizePlatformUrl(): String = trim().trimEnd('/')
 private fun String.normalizePlatformUrlOrDefault(): String =
     normalizePlatformUrl().ifBlank { DEFAULT_PLATFORM_URL }
 
-private fun Throwable.toUserMessage(defaultMessage: String): String =
-    message?.takeIf { it.isNotBlank() } ?: defaultMessage
+/**
+ * 异常 → 可读文案。
+ *
+ * 序列化/JSON 解析失败一律给默认中文提示：这类异常的 message 是一长串英文
+ * （"Unexpected JSON token at offset ... JSON input: ..."），直接弹给用户等于乱码，
+ * 而且这种失败往往发生在服务端已经写入之后，提示"失败"本来就会误导。
+ * 具体原因仍然由调用处 Log.e 落到 logcat。
+ */
+private fun Throwable.toUserMessage(defaultMessage: String): String {
+    if (this is kotlinx.serialization.SerializationException ||
+        cause is kotlinx.serialization.SerializationException ||
+        message?.contains("Unexpected JSON token") == true
+    ) {
+        return defaultMessage
+    }
+    return message?.takeIf { it.isNotBlank() } ?: defaultMessage
+}
 
 private fun Todo.toEditorDraft(): TodoEditDraft = TodoEditDraft(
     localId = localId,

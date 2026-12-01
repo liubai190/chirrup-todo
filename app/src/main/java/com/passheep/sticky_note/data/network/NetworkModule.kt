@@ -27,6 +27,9 @@ object NetworkModule {
         ignoreUnknownKeys = true
         explicitNulls = false
         encodeDefaults = true
+        // 后端对「有默认值但当前无意义」的字段会显式返回 null（如 PUT 返回的 status）。
+        // 不开启这项时，null 落到非空字段上不会用默认值，而是直接抛序列化异常。
+        coerceInputValues = true
     }
 
     @Provides

@@ -2,4 +2,6 @@
 <resources>
     <string name="app_name">极雀待办</string>
     <string name="widget_name">极雀待办小组件</string>
+    <!-- 选中文字后系统菜单里显示的名字，越短越好，那儿都是「便签」「语音」这种两个字 -->
+    <string name="process_text_action">极雀待办</string>
 </resources>

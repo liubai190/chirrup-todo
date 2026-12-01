@@ -1,6 +1,7 @@
 package com.passheep.sticky_note
 
 import android.os.Bundle
+import android.util.Log
 import android.os.Build
 import android.widget.Toast
 import androidx.activity.SystemBarStyle
@@ -13,6 +14,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -32,16 +34,29 @@ class MainActivity : ComponentActivity() {
     private val activityViewModel: MainViewModel by viewModels()
     private var intentVersion by mutableIntStateOf(0)
 
+    /*
+     * 外部进来要看什么，一律先落成状态再消费。
+     * 之前是直接在 Compose 里读 activity.intent，只要界面已经开着（小组件点一下、浏览器里
+     * 选中文字转过来），onNewIntent 换了 intent 也不会重新走那段逻辑，表现就是"点了没反应"。
+     */
+    private var pendingTodoId by mutableStateOf<String?>(null)
+    private var pendingSettings by mutableStateOf(false)
+    private var pendingQuickEditor by mutableStateOf(false)
+    private var pendingQuickEditorTitle by mutableStateOf<String?>(null)
+
     companion object {
         const val EXTRA_OPEN_TODO_ID = "open_todo_id"
         const val EXTRA_OPEN_SETTINGS = "open_settings"
         const val EXTRA_OPEN_QUICK_EDITOR = "open_quick_editor"
+        // 「选中文字 → 添加到极雀待办」转过来时，把选中的文字塞进新建弹窗
+        const val EXTRA_OPEN_QUICK_EDITOR_TITLE = "open_quick_editor_title"
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         applyHighestRefreshRatePreference()
         enableEdgeToEdge()
+        consumeIntentExtras(intent, firstLaunch = true)
 
         setContent {
             val currentIntentVersion = intentVersion
@@ -52,9 +67,6 @@ class MainActivity : ComponentActivity() {
             val navController = rememberNavController()
             val currentRoute = navController.currentBackStackEntryAsState().value?.destination?.route
                 ?: AppRoute.TODOS.route
-            val requestedTodoId = intent?.getStringExtra(EXTRA_OPEN_TODO_ID)
-            val shouldOpenSettings = intent?.getBooleanExtra(EXTRA_OPEN_SETTINGS, false) == true
-            val shouldOpenQuickEditor = intent?.getBooleanExtra(EXTRA_OPEN_QUICK_EDITOR, false) == true
             val useDarkSystemBars = when (uiState.themeMode) {
                 ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 ThemeMode.LIGHT -> false
@@ -90,26 +102,28 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            LaunchedEffect(currentIntentVersion, shouldOpenSettings) {
-                if (shouldOpenSettings) {
+            LaunchedEffect(currentIntentVersion, pendingSettings) {
+                if (pendingSettings) {
                     navController.navigateTopLevel(AppRoute.SETTINGS.route)
-                    intent?.removeExtra(EXTRA_OPEN_SETTINGS)
+                    pendingSettings = false
                 }
             }
 
-            LaunchedEffect(currentIntentVersion, shouldOpenQuickEditor) {
-                if (shouldOpenQuickEditor) {
+            LaunchedEffect(currentIntentVersion, pendingQuickEditor) {
+                if (pendingQuickEditor) {
+                    val prefillTitle = pendingQuickEditorTitle
                     navController.navigateTopLevel(AppRoute.TODOS.route)
-                    viewModel.openQuickEditor()
-                    intent?.removeExtra(EXTRA_OPEN_QUICK_EDITOR)
+                    viewModel.openQuickEditor(prefillTitle)
+                    pendingQuickEditor = false
+                    pendingQuickEditorTitle = null
                 }
             }
 
-            LaunchedEffect(currentIntentVersion, requestedTodoId) {
-                requestedTodoId?.let {
+            LaunchedEffect(currentIntentVersion, pendingTodoId) {
+                pendingTodoId?.let {
                     navController.navigateTopLevel(AppRoute.TODOS.route)
                     viewModel.openTodoByLocalId(it)
-                    intent?.removeExtra(EXTRA_OPEN_TODO_ID)
+                    pendingTodoId = null
                 }
             }
 
@@ -136,6 +150,7 @@ class MainActivity : ComponentActivity() {
                     onSetWidgetTransparency = viewModel::setWidgetTransparency,
                     onSetWidgetColorfulTextEnabled = viewModel::setWidgetColorfulTextEnabled,
                     onSetTodoTextSize = viewModel::setTodoTextSize,
+                    onSetAutoFocusCreateTitle = viewModel::setAutoFocusCreateTitle,
                     onTestPlatformConnection = viewModel::testPlatformConnection,
                     onRefreshDevices = viewModel::refreshDevicesManually,
                     onSelectDevice = viewModel::selectDevice,
@@ -166,7 +181,39 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        consumeIntentExtras(intent, firstLaunch = false)
         intentVersion++
+    }
+
+    /**
+     * 把 intent 里的「要看什么」搬进状态位，搬完就把 extra 抹掉，免得重配（旋转、换主题）时又弹一遍。
+     * firstLaunch=false 说明界面已经在跑，只是被叫到前台。
+     */
+    private fun consumeIntentExtras(source: android.content.Intent?, firstLaunch: Boolean) {
+        if (source == null) return
+
+        val todoId = source.getStringExtra(EXTRA_OPEN_TODO_ID)
+        if (todoId != null) {
+            pendingTodoId = todoId
+            source.removeExtra(EXTRA_OPEN_TODO_ID)
+        }
+        if (source.getBooleanExtra(EXTRA_OPEN_SETTINGS, false)) {
+            pendingSettings = true
+            source.removeExtra(EXTRA_OPEN_SETTINGS)
+        }
+        if (source.getBooleanExtra(EXTRA_OPEN_QUICK_EDITOR, false)) {
+            pendingQuickEditorTitle = source.getStringExtra(EXTRA_OPEN_QUICK_EDITOR_TITLE)
+            pendingQuickEditor = true
+            source.removeExtra(EXTRA_OPEN_QUICK_EDITOR)
+            source.removeExtra(EXTRA_OPEN_QUICK_EDITOR_TITLE)
+        }
+
+        if (!firstLaunch && (pendingTodoId != null || pendingSettings || pendingQuickEditor)) {
+            Log.d(
+                "StickyNoteMain",
+                "consumeIntent todo=$pendingTodoId settings=$pendingSettings quickEditor=$pendingQuickEditor",
+            )
+        }
     }
 
     private fun applyHighestRefreshRatePreference() {

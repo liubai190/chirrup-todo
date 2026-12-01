@@ -56,6 +56,7 @@ data class AppUiState(
     val widgetTransparency: Float = 0.18f,
     val widgetColorfulTextEnabled: Boolean = true,
     val todoTextSize: TodoTextSize = TodoTextSize.AUTO,
+    val autoFocusCreateTitle: Boolean = false,
     val deepseekApiKey: String = "",
     val deepseekTesting: Boolean = false,
     val deepseekTestMessage: String? = null,

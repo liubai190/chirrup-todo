@@ -15,6 +15,8 @@ data class AppSettings(
     val widgetTransparency: Float = 0.18f,
     val widgetColorfulTextEnabled: Boolean = true,
     val todoTextSize: TodoTextSize = TodoTextSize.AUTO,
+    // 新建待办时自动把焦点放到标题并拉起键盘；默认关（对话框默认收起，不主动抢焦点）
+    val autoFocusCreateTitle: Boolean = true,
     val defaultPushType: PushType = PushType.STRUCTURED_TEXT,
     val defaultPushPageId: Int = 1,
     // 语音输入：DeepSeek 密钥单独一份，和接入平台的密钥互不相干

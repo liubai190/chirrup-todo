@@ -39,6 +39,7 @@ class DataStoreSettingsRepository @Inject constructor(
             widgetTransparency = preferences[PreferenceKeys.WidgetTransparency] ?: 0.18f,
             widgetColorfulTextEnabled = preferences[PreferenceKeys.WidgetColorfulTextEnabled] ?: true,
             todoTextSize = preferences[PreferenceKeys.TodoTextSize].toTodoTextSize(),
+            autoFocusCreateTitle = preferences[PreferenceKeys.AutoFocusCreateTitle] ?: true,
             deepseekApiKey = preferences[PreferenceKeys.DeepseekApiKey].orEmpty(),
             voiceFastMode = preferences[PreferenceKeys.VoiceFastMode] ?: false,
             voiceLogEnabled = preferences[PreferenceKeys.VoiceLogEnabled] ?: true,
@@ -111,6 +112,10 @@ class DataStoreSettingsRepository @Inject constructor(
 
     override suspend fun updateTodoTextSize(value: TodoTextSize) {
         dataStore.edit { it[PreferenceKeys.TodoTextSize] = value.name }
+    }
+
+    override suspend fun updateAutoFocusCreateTitle(value: Boolean) {
+        dataStore.edit { it[PreferenceKeys.AutoFocusCreateTitle] = value }
     }
 
     override suspend fun updateDeepseekApiKey(value: String) {

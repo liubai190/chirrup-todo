@@ -17,6 +17,7 @@ interface SettingsRepository {
     suspend fun updateWidgetTransparency(value: Float)
     suspend fun updateWidgetColorfulTextEnabled(value: Boolean)
     suspend fun updateTodoTextSize(value: TodoTextSize)
+    suspend fun updateAutoFocusCreateTitle(value: Boolean)
     suspend fun updateDeepseekApiKey(value: String)
     suspend fun updateVoiceFastMode(value: Boolean)
     suspend fun updateVoiceLogEnabled(value: Boolean)

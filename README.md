@@ -17,7 +17,7 @@
 | 底包版本 | **v0.0.17**，tag `v0.0.17`，commit `49179a7`（2026-04-28） |
 | 开源协议 | MIT，见 [LICENSE](./LICENSE)，保留原作者版权声明 |
 | 本项目作者 | Bai |
-| 当前版本 | 0.0.40 |
+| 当前版本 | 0.0.43 |
 
 几点说明，避免混淆：
 
@@ -25,7 +25,7 @@
 - 应用 ID 仍是 `com.passheep.sticky_note`，为的是能在已装 v0.0.17 的设备上直接覆盖升级；只替换了应用显示名称、图标与界面，包名和 `namespace` 没有动。
 - 下面「改动清单」里的内容由本项目作者完成，不属于上游。
 
-## 改动清单（v0.0.17 → 0.0.40）
+## 改动清单（v0.0.17 → 0.0.43）
 
 ### 界面与交互
 
@@ -37,6 +37,9 @@
 - 勾选框改为 Canvas 自绘：未完成是空心圆角方框，完成是实心加白色对勾。
 - 每条待办（含最后一条）下方加一道中性灰虚线，与方框上下对齐、左右留白对称。
 - 新增「待办字号」三档：小 / 大 / 自适应，设置内即时生效。
+- 新建**和编辑**都默认只显示标题：日期/时间/优先级/重复/关联信息默认折叠，展开入口是标题栏右侧那一个箭头符号（和电脑版一致，不占一行文字）。折叠状态下弹层高度贴合内容（不再固定 96% 屏高、留一大片空白），展开后才拉到 96% 并支持滚动。
+- 「打开待办时自动弹键盘」开关（样式与字号页，字号下面，默认开）：打开后新建或编辑待办，光标直接落在标题末尾并拉起键盘。
+- 底部弹层是自建的（`AnimatedVisibility` + `WindowInsets.ime`），不再用 M3 的 `ModalBottomSheet`。原因：后者跑在独立 Dialog 窗口里，键盘一起那个窗口就被 resize，弹层位置和高度同帧重算，怎么调时机都会「顿」一下；自建版直接在 Activity 窗口内，位移交给 EnterTransition、键盘高度交给 ime inset 逐帧推动，两者同帧起步。
 
 ### 语音输入（新增）
 
@@ -47,6 +50,14 @@
 - **留存语料**开关：录音与转写结果落盘到本机，设置里可看条数与体积，一键导出 zip。
 - DeepSeek 密钥只存本机 DataStore，仅用于语音链路，与接入平台的 API Key 相互独立；设置里可「测试连接」，调余额接口，不消耗 token。
 - 密钥输入的三道兜底：停手 800ms 自动保存、离开页面强制再存一次、上传前清掉全角与零宽等脏字符。
+
+### 选中文字添加（新增，v0.0.43）
+
+- 在浏览器、阅读类应用里长按选中一段文字，系统选择菜单里会多出 **极雀待办**（跟「便签」「百度地图」同一个 PROCESS_TEXT 入口，可能要展开右侧「更多」才看得到）。
+- 点它先弹一个半透明小窗：文字已经填好，**一下「保存」就入库**，不切界面、不复制粘贴；想挑日期或优先级点「更多选项」，转去主界面的新增弹层，文字带过去。
+- 弹窗里标题可改；选中多段带换行的文字在保存时会压成一行（`\s+` → 空格）。
+- 实现：`feature/process/ProcessTextActivity.kt` + 清单里注册 `android.intent.action.PROCESS_TEXT`；主界面新增 `EXTRA_OPEN_QUICK_EDITOR_TITLE`，`MainViewModel.openQuickEditor(initialTitle)` 预填标题。
+- 顺带修了一个老问题：主界面已经在跑时，外部 intent（小组件「新建/打开待办/设置」、选字转过来）原来**不生效**——Compose 里直接读 `activity.intent`，`onNewIntent` 换了 intent 也不重走那段逻辑。现在改成 `onCreate`/`onNewIntent` 统一消费 extra、落成状态位再由 `LaunchedEffect` 处理，并且转主界面时补 `CLEAR_TOP|SINGLE_TOP`（只给 `NEW_TASK` 时系统只把 task 提前台，`onNewIntent` 根本不调用）。
 
 ### 图标与品牌
 
@@ -144,16 +155,25 @@ keyPassword=******
 
 ## 下载
 
-已发布的安装包见 [Releases](https://github.com/liubai190/chirrup-todo/releases)：当前为 `v0.0.40`。
+已发布的安装包见 [Releases](https://github.com/liubai190/chirrup-todo/releases)：当前为 `v0.0.43`。
 
-- 文件名：`chirrup-todo-0.0.40.apk`，直接装 `minSdk 26`（Android 8.0）及以上的机器
+- 文件名：`chirrup-todo-0.0.43.apk`，直接装 `minSdk 26`（Android 8.0）及以上的机器
 - 应用 ID 与 v0.0.17 一致，可直接覆盖升级，原有待办与配置保留
 - 仓库不存 APK（`.gitignore` 已排除），安装包只走 Release 附件，避免仓库膨胀
 
+## 后端字段约定
+
+`PUT /open/v1/todos/{id}` 的响应里 `status` 是 `null`（`GET /open/v1/todos` 与 `POST /open/v1/todos` 会给数字）。因此：
+
+- `RemoteTodoDto.status` 声明为可空，判断完成状态一律用 `completed`，不要依赖 `status`；
+- OkHttp 的 `Json` 开了 `coerceInputValues = true`，非空字段收到显式 `null` 时回落到默认值，不会再因为一个 `null` 让整个响应解析失败；
+- 序列化异常不再原样弹给用户，统一转成中文提示（原因仍打到 logcat）。
+
 ## 已知问题
 
-- 平台同步失败时，待办页左下角会残留一个半出屏的加载圈，重启应用不消失；属于同步状态指示的定位问题，待修。
 - 语音识别走网络，弱网下会出现「没听清」；录音超过 60 秒会自动截断，先识别这一段。
+
+> 旧版这里记过一条「同步失败时左下角残留半出屏加载圈」。2026-11-30 实测：那个彩色圆环是 `com.fooview.android.fooview`（FV 文件管理器）的悬浮球，窗口 `mFrame=[-27,1750][111,1888]`，左边 27px 本来就在屏幕外，与本应用无关，条目已删。
 
 ## 许可证
 
