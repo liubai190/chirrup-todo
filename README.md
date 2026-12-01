@@ -4,6 +4,8 @@
 
 仓库名 `chirrup` 取自英文拟声词 *chirrup*（啁啾）：鸟的短促轻快叫声，也指人欢快地说短话，正好是「极雀」加「说话就能记事」这两件事。
 
+> 本仓库包含两端：**Android 版**在仓库根目录，**电脑版**（Windows / Neutralinojs）在 [`pc/`](./pc/)。
+
 > 本仓库是 [passheep/android_sticky_note](https://github.com/passheep/android_sticky_note) **v0.0.17** 版本的二次开发，按 MIT 协议发布，详见下方「底包来源」。
 >
 > **非官方项目**：由个人基于开源代码修改，与极趣科技 / Zectrix 官方无关联，不代表其立场，也未获其背书。文中出现「Zectrix」「极趣」仅为说明适配对象。

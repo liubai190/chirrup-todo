@@ -1,0 +1,972 @@
+/* ── 极雀待办 · 桌面版（改自 twinkle10010/zectrixPCTools）──
+   拟物风：米白塑料机身 + 内凹屏幕 + 左下喇叭孔 + 右下圆钮。
+   屏幕内部的时间栏与底部小字不还原，只留待办列表本身。 */
+
+:root {
+  --ink: #1c1c17;          /* 待办标题：接近墨水屏的深灰 */
+  --ink-2: #6b6a60;        /* 次要文字 */
+  --ink-3: #9a988c;        /* 占位、空态 */
+  --divider: #b7b4a7;      /* 待办之间的虚线 */
+  --done: #2f4f3f;         /* 已完成：深墨绿 */
+  --accent: #c8402f;       /* 录音红 */
+
+  /* 机身与屏幕 */
+  --shell-hi: #ffffff;
+  --shell: #fbfbfa;
+  --shell-lo: #ededeb;
+  --shell-edge: #dededa;
+  --screen-bg: #e2e2d9;
+  --screen-hi: #e9e9e1;
+  --panel: #f7f7f5;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body {
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  /* 窗口透明：机身自己带圆角，外面不再套一层方框 */
+  background: transparent;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  color: var(--ink);
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 0.3s ease;
+  -webkit-font-smoothing: antialiased;
+}
+
+body.window-visible {
+  opacity: 1;
+}
+
+.hidden { display: none !important; }
+
+/* ── 机身 ── */
+.app-container {
+  width: 100%;
+  height: 100%;
+  /* 机身直接顶到窗口边，外面连透明的一层都不留 */
+  padding: 0;
+  background: transparent;
+}
+
+.device {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  border-radius: 26px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background:
+    radial-gradient(135% 105% at 26% -12%, #ffffff 0%, var(--shell) 46%, var(--shell-lo) 100%);
+  /* 塑料倒角：左上亮边、右下暗边，底部再压一道 */
+  box-shadow:
+    inset 0 3px 1px rgba(255, 255, 255, 1),
+    inset 3px 0 2px rgba(255, 255, 255, 0.75),
+    inset -3px 0 2px rgba(120, 120, 112, 0.08),
+    inset 0 -4px 3px rgba(120, 120, 112, 0.12),
+    inset 0 0 60px rgba(150, 150, 142, 0.06);
+}
+
+/* 磨砂颗粒：很淡的一层，撑住"塑料不是纯色"的观感 */
+.device::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.5) 0.5px, transparent 0.6px);
+  background-size: 4px 4px;
+  opacity: 0.18;
+  z-index: 0;
+}
+
+/* ── 顶栏：机身上沿的一排小按键，不再有分割线 ── */
+.title-bar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  height: 38px;
+  flex-shrink: 0;
+  background: transparent;
+  padding: 0 14px 0 15px;
+  cursor: move;
+  user-select: none;
+  -webkit-app-region: drag;
+}
+
+.title-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-shrink: 0;
+}
+
+.app-icon {
+  width: 18px;
+  height: 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #6f6c61;
+}
+
+.app-icon img {
+  width: 19px;
+  height: 19px;
+  display: block;
+  /* 跟标题文字同一个灰阶，黑描边压太实会抢字 */
+  opacity: 0.86;
+}
+
+.app-title {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #6f6c61;
+  letter-spacing: 1px;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+/* 雀 在 11.5px 下笔画多、比同排三个字深 1px，往上提半像素才能跟其他字站在同一水平线上 */
+.app-title-que {
+  position: relative;
+  top: -0.5px;
+}
+
+.title-bar-center { flex: 1; }
+
+.title-bar-right {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  -webkit-app-region: no-drag;
+}
+
+/* 按键：米白塑料小块，上亮下暗，按下就凹进去 */
+.title-btn {
+  width: 23px;
+  height: 23px;
+  border: none;
+  border-radius: 6px;
+  background: linear-gradient(180deg, #f9f7f1 0%, #eae6dc 100%);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #5f5c52;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -1px 0 rgba(150, 142, 122, 0.22),
+    0 1px 1px rgba(140, 132, 112, 0.28);
+  transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease, transform 0.06s ease;
+}
+
+.title-btn:hover {
+  background: linear-gradient(180deg, #fffdf7 0%, #f0ece2 100%);
+  color: #33312b;
+}
+
+.title-btn:active {
+  transform: translateY(1px);
+  box-shadow:
+    inset 0 2px 4px rgba(130, 122, 100, 0.38),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.5);
+}
+
+.title-btn.add-btn {
+  margin-right: 6px;
+  color: #33312b;
+}
+
+.title-btn.close-btn:hover {
+  background: linear-gradient(180deg, #d8564a 0%, #c8402f 100%);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    0 1px 2px rgba(140, 60, 45, 0.35);
+}
+
+/* 置顶开着：深色实心，一眼能看出状态 */
+.title-btn.pin-btn.is-active {
+  background: linear-gradient(180deg, #4a4842 0%, #2b2a25 100%);
+  color: #f4f2ea;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    inset 0 -2px 3px rgba(0, 0, 0, 0.35),
+    0 1px 1px rgba(0, 0, 0, 0.25);
+}
+
+/* ── 屏幕：外面一圈浅灰凹槽，里面才是 LCD ── */
+.screen {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  /* flex 子项默认 min-height:auto，内容一多就会把机身撑破、把底部喇叭孔和语音钮顶到窗口外。
+     显式给 0，让它老老实实收缩，多出来的交给 .todo-list 滚动。 */
+  min-height: 0;
+  margin: 0 24px;
+  padding: 8px;
+  border-radius: 17px;
+  background: linear-gradient(180deg, #dcdcd9 0%, #e8e8e5 48%, #f4f4f2 100%);
+  box-shadow:
+    inset 0 5px 9px rgba(96, 96, 90, 0.42),
+    inset 0 -2px 3px rgba(255, 255, 255, 0.95),
+    inset 3px 0 4px rgba(112, 112, 104, 0.16),
+    inset -3px 0 4px rgba(112, 112, 104, 0.16),
+    inset 0 0 0 1px rgba(150, 150, 142, 0.3),
+    0 1px 0 rgba(255, 255, 255, 0.95),
+    0 -1px 0 rgba(255, 255, 255, 0.6);
+}
+
+.screen-inner {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border-radius: 7px;
+  overflow: hidden;
+  background: linear-gradient(180deg, #c8cbc2 0%, #d3d6cd 22%, #d8dbd2 68%, #d0d3ca 100%);
+  box-shadow:
+    inset 0 0 0 1.5px #a9a699,
+    inset 0 2px 4px rgba(72, 70, 58, 0.26),
+    inset 0 -16px 24px rgba(120, 120, 102, 0.12);
+}
+
+/* 屏幕玻璃的斜向反光，很淡，只为了让画面"不是纸" */
+.screen-inner::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(152deg, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.14) 13%, rgba(255, 255, 255, 0) 30%);
+  opacity: 0.5;
+  z-index: 3;
+}
+
+/* ── 待办列表 ── */
+.todo-list {
+  position: relative;
+  z-index: 2;
+  flex: 1;
+  /* 同理：不设 0 的话 flex 会让它按内容高度撑开，overflow-y:auto 永远不触发 */
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 8px 18px 0;
+  overscroll-behavior: contain;
+}
+
+/* 原生滚动条关掉，改自绘（Win11 的 Fluent 条不交互不显形，等于没有） */
+.todo-list::-webkit-scrollbar { width: 0; height: 0; }
+
+/* 自绘滚动条：贴在屏幕区右侧，只有内容溢出时才显形 */
+.list-scroll {
+  position: absolute;
+  top: 10px;
+  bottom: 10px;
+  right: 3px;
+  width: 7px;
+  z-index: 4;
+  border-radius: 7px;
+  background: rgba(96, 96, 90, 0.06);
+  opacity: 0;
+  transition: opacity 0.18s ease;
+  pointer-events: none;
+}
+
+.list-scroll.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.list-scroll-thumb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  min-height: 30px;
+  border-radius: 7px;
+  background: rgba(90, 88, 76, 0.38);
+  transition: background 0.15s ease;
+  will-change: transform;
+}
+
+.list-scroll:hover .list-scroll-thumb,
+.list-scroll.dragging .list-scroll-thumb {
+  background: rgba(90, 88, 76, 0.58);
+}
+
+/* 单行：方框 + 标题，行间一条灰虚线 */
+.todo-item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 13px 2px 12px;
+  background: transparent;
+  cursor: default;
+}
+
+.todo-item::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background-image: linear-gradient(to right, var(--divider) 0 4px, transparent 4px 8px);
+  background-size: 8px 1px;
+  background-repeat: repeat-x;
+}
+
+/* 方框：空心、直角带 2px 圆角；尺寸随字号走 */
+.checkbox {
+  width: var(--box, 18px);
+  height: var(--box, 18px);
+  border: 1.7px solid var(--ink);
+  border-radius: 2px;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, border-color 0.12s ease;
+  position: relative;
+}
+
+.checkbox:hover {
+  background: rgba(120, 118, 104, 0.14);
+}
+
+.checkbox:active {
+  background: rgba(120, 118, 104, 0.26);
+}
+
+/* 已完成：实心 + 白勾 */
+.todo-item.is-done .checkbox {
+  background: var(--done);
+  border-color: var(--done);
+}
+
+.todo-item.is-done .checkbox::after {
+  content: '';
+  position: absolute;
+  left: 22%;
+  top: 2%;
+  width: 45%;
+  height: 68%;
+  border-right: 1.8px solid #f0efe6;
+  border-bottom: 1.8px solid #f0efe6;
+  transform: rotate(40deg);
+}
+
+.todo-item.is-done .title {
+  color: var(--done);
+  text-decoration: line-through;
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+/* 字号三档，跟手机端同一套映射：
+   小 15 / 大 22 / 自适应按字数 24-20-17-15，方框 18-26 跟着缩放 */
+.app-container[data-text-size="small"] .todo-item { padding-top: 10px; padding-bottom: 10px; }
+.app-container[data-text-size="small"] .title { font-size: 14px; }
+.app-container[data-text-size="small"] .checkbox { --box: 16px; }
+
+.app-container[data-text-size="large"] .todo-item { padding-top: 13px; padding-bottom: 13px; }
+.app-container[data-text-size="large"] .title { font-size: 20px; line-height: 1.35; }
+.app-container[data-text-size="large"] .checkbox { --box: 19px; }
+
+.due {
+  font-size: 11px;
+  color: var(--ink-2);
+  margin-top: 3px;
+  letter-spacing: 0.2px;
+}
+
+.empty {
+  text-align: center;
+  padding: 40px 20px;
+  color: var(--ink-3);
+  font-size: 13px;
+}
+
+.empty-icon {
+  font-size: 34px;
+  margin-bottom: 10px;
+  opacity: 0.4;
+}
+
+/* ── 屏幕下方的机身：左下喇叭孔、右下圆钮 ── */
+.dock {
+  position: relative;
+  z-index: 2;
+  flex-shrink: 0;
+  height: 118px;
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  /* 下边距 = 右边距 26（24 + 钮的 margin-bottom 2）；上/左四个值别再动，三件套的横线靠它对 */
+  padding: 0 26px 24px 30px;
+}
+
+/* 喇叭孔：照实物——8 列，列孔数 1 3 3 3 3 3 3 1，整列居中；
+   孔距 14.9 / 14.3，孔 4.5，整块 109×33，跟实拍一个尺 */
+.speaker {
+  display: flex;
+  align-items: center;
+  gap: 7.6px;
+  flex-shrink: 0;
+  /* 底线对齐时靠 margin 把整块顶到中轴：6(底) + 15 + 12.1(半高) = 33.1 */
+  margin-bottom: 15px;
+  transition: opacity 0.16s ease;
+  opacity: 0.95;
+}
+
+.speaker .col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+
+.speaker .col b {
+  width: 3.4px;
+  height: 3.4px;
+  border-radius: 50%;
+  background: #57534b;
+  box-shadow:
+    0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -0.6px 0.6px rgba(255, 255, 255, 0.45);
+}
+
+/* 圆钮左边那颗针孔：实物上的小点，离钮心 53px，与钮心、喇叭孔同一水平线 */
+.pinhole {
+  position: absolute;
+  bottom: 49px;
+  right: 104px;                 /* 26(边距) + 27(半径) + 53 - 2 */
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 32%, #7c786b 0%, #4a473f 100%);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.85);
+  pointer-events: none;
+  transition: background 0.12s ease, box-shadow 0.12s ease;
+}
+
+/* 针孔就是机身装饰孔，录音时不动它：
+   实时反馈只留圆钮荡开的水波纹，两个一起闪会显吵 */
+
+/* 圆钮：凸出机身的塑料钮，外圈是一道凹槽 */
+.voice-btn {
+  position: relative;
+  width: 54px;
+  height: 54px;
+  flex-shrink: 0;
+  /* 跟喇叭孔、针孔的中线对齐，微调 2px */
+  margin-bottom: 2px;
+  border: none;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 50% 26%, #fdfcf8 0%, #f6f4ec 42%, #e8e4d9 72%, #d8d3c6 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  color: #6b6860;
+  box-shadow:
+    0 0 0 1px rgba(170, 162, 142, 0.35),
+    0 2px 0 1px rgba(255, 255, 255, 0.55),
+    inset 0 2px 2px rgba(255, 255, 255, 0.95),
+    inset 0 -4px 7px rgba(124, 116, 96, 0.24),
+    0 4px 9px rgba(126, 118, 98, 0.26);
+  transition: box-shadow 0.16s ease, color 0.14s ease, transform 0.08s ease;
+}
+
+/* 外圈凹槽：比钮大一圈的暗环，压在机身上 */
+.voice-btn::before {
+  content: '';
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  background: transparent;
+  box-shadow:
+    inset 0 3px 5px rgba(118, 110, 90, 0.38),
+    inset 0 -1px 2px rgba(255, 255, 255, 0.55),
+    0 1px 0 rgba(255, 255, 255, 0.35);
+  pointer-events: none;
+}
+
+.voice-btn svg {
+  width: 20px;
+  height: 20px;
+  opacity: 0.42;
+}
+
+.voice-btn .icon-stop { display: none; }
+
+.voice-btn:hover {
+  color: #3a3830;
+  box-shadow:
+    0 0 0 1px rgba(170, 162, 142, 0.45),
+    0 2px 0 1px rgba(255, 255, 255, 0.6),
+    inset 0 2px 2px rgba(255, 255, 255, 0.95),
+    inset 0 -4px 7px rgba(124, 116, 96, 0.20),
+    0 6px 13px rgba(126, 118, 98, 0.30);
+}
+
+.voice-btn:active {
+  transform: translateY(1px) scale(0.99);
+  box-shadow:
+    0 0 0 1px rgba(150, 142, 122, 0.4),
+    inset 0 3px 6px rgba(124, 116, 96, 0.34),
+    0 1px 3px rgba(126, 118, 98, 0.22);
+}
+
+/* 录音时的扩散环 */
+.voice-btn .ring {
+  position: absolute;
+  inset: -5px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.voice-btn.is-recording {
+  color: var(--accent);
+  transform: scale(0.98);
+}
+
+.voice-btn.is-recording svg { opacity: 0.95; }
+
+.voice-btn.is-recording .icon-mic { display: none; }
+.voice-btn.is-recording .icon-stop { display: block; }
+
+.voice-btn.is-recording .ring {
+  animation: ring-spread 1.4s linear infinite;
+}
+
+@keyframes ring-spread {
+  from { transform: scale(1); opacity: 0.45; }
+  to   { transform: scale(1.55); opacity: 0; }
+}
+
+/* ── 弹窗：纸张搭在机身上，暖白而不是纯白 ── */
+.modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(58, 54, 44, 0.34);
+  border-radius: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 1000;
+}
+
+#setup-modal.modal {
+  background: rgba(58, 54, 44, 0.28);
+}
+
+.modal-content {
+  background: linear-gradient(180deg, #fbf9f3 0%, var(--panel) 100%);
+  border: 1px solid rgba(180, 172, 152, 0.55);
+  border-radius: 14px;
+  padding: 16px;
+  width: 88%;
+  max-width: 344px;
+  max-height: 96%;
+  overflow-y: auto;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 16px 40px rgba(70, 64, 50, 0.26);
+}
+
+.modal-content h2 {
+  margin-bottom: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  color: #35332c;
+}
+
+.form-group {
+  margin-bottom: 10px;
+}
+
+.form-group label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12px;
+  color: var(--ink-2);
+}
+
+/* 输入框做成凹进去的小槽 */
+.form-group input[type="text"],
+.form-group input[type="password"],
+.form-group input[type="date"],
+.form-group input[type="time"] {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid #c6c0b0;
+  border-radius: 7px;
+  font-size: 13px;
+  font-family: inherit;
+  color: #2b2a24;
+  background: #eeebe2;
+  box-shadow: inset 0 2px 3px rgba(130, 122, 102, 0.18);
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.form-group input:focus {
+  outline: none;
+  border-color: #7d8a6a;
+  box-shadow: inset 0 2px 3px rgba(130, 122, 102, 0.14), 0 0 0 3px rgba(125, 138, 106, 0.18);
+}
+
+.field-hint {
+  margin-top: 5px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+}
+
+/* DeepSeek 密钥一行：输入框 + 验证按钮 */
+.key-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.key-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.btn-mini {
+  flex-shrink: 0;
+  padding: 0 12px;
+  font-size: 12px;
+  font-family: inherit;
+  color: #4c4a41;
+  background: linear-gradient(180deg, #fdfbf5 0%, #efece2 100%);
+  border: 1px solid #c6c0b0;
+  border-radius: 7px;
+  cursor: pointer;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.9), inset 0 -1px 0 rgba(150, 142, 124, 0.14);
+}
+
+.btn-mini:hover { background: linear-gradient(180deg, #fffdf8 0%, #f3efe6 100%); }
+.btn-mini:active { transform: translateY(1px); }
+.btn-mini:disabled { opacity: 0.55; cursor: default; }
+
+#deepseek-status { margin-top: 6px; }
+#deepseek-status:empty { display: none; }
+#deepseek-status[data-kind="ok"] { color: #2f7d4f; }
+#deepseek-status[data-kind="err"] { color: #a4442f; }
+
+/* 语音待办：编辑框下面挂一行"听到的原文" */
+.voice-hint {
+  margin-top: 7px;
+  padding-left: 2px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-3);
+  word-break: break-all;
+}
+
+/* 轻提示：贴在屏幕下沿，录音/识别状态都走它，不弹窗不抢焦点 */
+.toast {
+  position: fixed;
+  left: 50%;
+  bottom: 132px;
+  transform: translate(-50%, 8px);
+  max-width: 78%;
+  padding: 8px 14px;
+  border-radius: 999px;
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+  color: #fdfcf7;
+  background: rgba(52, 50, 43, 0.92);
+  box-shadow: 0 8px 20px rgba(40, 36, 26, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  opacity: 0;
+  transition: opacity 0.16s ease, transform 0.16s ease;
+  pointer-events: none;
+  z-index: 1200;
+}
+
+.toast.is-in { opacity: 1; transform: translate(-50%, 0); }
+.toast[data-kind="warn"] { background: rgba(96, 74, 26, 0.94); }
+.toast[data-kind="error"] { background: rgba(112, 44, 34, 0.94); }
+
+/* 分段选择：小 / 大 / 自适应 */
+.segmented {
+  display: inline-flex;
+  border: 1px solid #c6c0b0;
+  border-radius: 8px;
+  overflow: hidden;
+  box-shadow: inset 0 1px 2px rgba(130, 122, 102, 0.14);
+}
+
+.segmented .seg {
+  padding: 7px 20px;
+  font-size: 13px;
+  font-family: inherit;
+  color: #4c4a41;
+  background: #f0ede4;
+  border: none;
+  border-right: 1px solid #d3cdbd;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.segmented .seg:last-child { border-right: none; }
+.segmented .seg:hover { background: #f8f5ee; }
+.segmented .seg.is-active {
+  background: linear-gradient(180deg, #4c4a42 0%, #302e28 100%);
+  color: #f4f2ea;
+}
+
+.form-row {
+  display: flex;
+  gap: 10px;
+}
+
+.form-row .half { flex: 1; }
+
+/* ── 按钮 ── */
+.btn-primary {
+  padding: 9px 18px;
+  background: linear-gradient(180deg, #4c4a42 0%, #2e2c27 100%);
+  color: #f4f2ea;
+  border: 1px solid #2a2823;
+  border-radius: 8px;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 1px 2px rgba(60, 56, 46, 0.3);
+  transition: background 0.16s ease;
+}
+
+.btn-primary:hover { background: linear-gradient(180deg, #5a574d 0%, #3a3831 100%); }
+
+.btn-secondary {
+  padding: 9px 18px;
+  background: linear-gradient(180deg, #f8f5ee 0%, #eae6dc 100%);
+  color: #45433b;
+  border: 1px solid #c6c0b0;
+  border-radius: 8px;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  transition: background 0.16s ease;
+}
+
+.btn-secondary:hover { background: linear-gradient(180deg, #fffdf8 0%, #f2eee4 100%); }
+
+.btn-group {
+  display: flex;
+  gap: 10px;
+  margin-top: 18px;
+}
+
+.btn-group .btn-primary,
+.btn-group .btn-secondary { flex: 1; }
+
+#setup-modal .setup-actions { margin-top: 8px; }
+
+/* 「待办字号」「点右上角 × 时」横排：文字在左、控件在右，各省一行高度 */
+.close-action-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.close-action-row label { margin-bottom: 0; }
+
+/* 设置项比编辑弹窗多，纵向收紧一点，争取一屏放完不滚 */
+#setup-modal .form-group { margin-bottom: 7px; }
+#setup-modal .modal-content h2 { margin-bottom: 9px; }
+#setup-modal .form-group label { margin-bottom: 4px; }
+#setup-modal .toggle-group label:first-child { margin-bottom: 0; }
+#setup-modal .field-hint { margin-top: 3px; }
+/* 验证结果为空时不占位，省下小半行 */
+#deepseek-status:empty { display: none; }
+
+/* ── 标题栏右侧的展开箭头（新建时日期/时间/优先级默认收起） ── */
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.modal-head h2 { margin-bottom: 0; }
+
+.extra-toggle {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  margin: -4px -4px -4px 0;
+  padding: 0;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #8d8877;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.extra-toggle:hover {
+  background: rgba(180, 172, 152, 0.16);
+  color: #4a473c;
+}
+
+.extra-toggle:active { background: rgba(180, 172, 152, 0.26); }
+
+.extra-toggle-chev {
+  transition: transform 0.18s ease;
+}
+
+.extra-toggle[aria-expanded="true"] .extra-toggle-chev { transform: rotate(180deg); }
+
+/* ── 优先级 ── */
+.priority-group {
+  display: flex;
+  gap: 16px;
+}
+
+.priority-option {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 13px;
+  color: #45433b;
+  cursor: pointer;
+}
+
+.priority-option input[type="radio"] { accent-color: #4c4a42; }
+
+/* ── 右键菜单 ── */
+.context-menu {
+  position: fixed;
+  background: linear-gradient(180deg, #fbf9f3 0%, #f1eee5 100%);
+  border: 1px solid #c9c3b3;
+  border-radius: 9px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 8px 22px rgba(70, 64, 50, 0.22);
+  z-index: 2000;
+  min-width: 110px;
+  padding: 4px;
+  overflow: hidden;
+}
+
+.menu-item {
+  padding: 9px 12px;
+  font-size: 13px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: #35332c;
+}
+
+.menu-item:hover { background: rgba(120, 116, 100, 0.13); }
+
+.menu-item.danger { color: var(--accent); }
+.menu-item.danger:hover { background: rgba(200, 64, 47, 0.12); }
+
+/* ── 行内编辑 ── */
+.inline-edit-input {
+  width: 100%;
+  padding: 5px 8px;
+  border: 1px solid #7d8a6a;
+  border-radius: 5px;
+  font-size: 14px;
+  font-family: inherit;
+  color: #24241f;
+  outline: none;
+  background: #eae7dd;
+  box-shadow: inset 0 2px 3px rgba(130, 122, 102, 0.18);
+}
+
+/* ── 错误态 ── */
+.input-error {
+  border-color: var(--accent) !important;
+  background: #f6e6e2 !important;
+}
+
+/* ── 开关 ── */
+.toggle-group {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.toggle-group label:first-child { margin-bottom: 0; }
+
+.toggle-switch {
+  position: relative;
+  display: inline-block;
+  width: 42px;
+  height: 23px;
+  flex-shrink: 0;
+}
+
+.toggle-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.toggle-slider {
+  position: absolute;
+  cursor: pointer;
+  inset: 0;
+  background-color: #cfc9b9;
+  box-shadow: inset 0 2px 3px rgba(130, 122, 102, 0.25);
+  transition: 0.2s;
+  border-radius: 23px;
+}
+
+.toggle-slider::before {
+  position: absolute;
+  content: '';
+  height: 17px;
+  width: 17px;
+  left: 3px;
+  bottom: 3px;
+  background: linear-gradient(180deg, #ffffff 0%, #eeeae0 100%);
+  box-shadow: 0 1px 2px rgba(120, 112, 92, 0.35);
+  transition: 0.2s;
+  border-radius: 50%;
+}
+
+.toggle-switch input:checked + .toggle-slider { background-color: #4a5540; }
+.toggle-switch input:checked + .toggle-slider::before { transform: translateX(19px); }

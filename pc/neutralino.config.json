@@ -1,0 +1,50 @@
+{
+  "applicationId": "com.passheep.chirrup",
+  "applicationName": "极雀待办",
+  "author": "Bai",
+  "version": "1.2.0",
+  "defaultMode": "window",
+  "port": 41735,
+  "documentRoot": "/dist/",
+  "url": "/index.html",
+  "enableServer": true,
+  "enableNativeAPI": true,
+  "enableInspector": true,
+  "enableExtensions": true,
+  "extensions": [
+    {
+      "id": "hotkey.ext",
+      "command": "extensions/hotkey/hotkey-ext.exe",
+      "commandWindows": "extensions/hotkey/hotkey-ext.exe"
+    }
+  ],
+  "modes": {
+    "window": {
+      "title": "极雀待办",
+      "icon": "icon.png",
+      "width": 470,
+      "height": 488,
+      "minWidth": 380,
+      "minHeight": 398,
+      "resizable": true,
+      "center": true,
+      "alwaysOnTop": false,
+      "borderless": true,
+      "transparent": true,
+      "hidden": true,
+      "background": "#ffffff"
+    }
+  },
+  "cli": {
+    "binaryName": "ChirrupTodo",
+    "resourcesPath": "dist",
+    "distributionPath": "dist",
+    "binaryVersion": "6.7.0",
+    "applicationIcon": "icon.png",
+    "copyItems": [
+      "icon.ico",
+      "icon.png",
+      "extensions"
+    ]
+  }
+}

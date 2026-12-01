@@ -1,0 +1,22 @@
+{
+  "name": "chirrup-todo-pc",
+  "version": "1.2.0",
+  "description": "极雀待办 · 电脑版（Windows 客户端）",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && npx neu build && node post_build.mjs",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@neutralinojs/lib": "^6.7.0"
+  },
+  "devDependencies": {
+    "@neutralinojs/neu": "^11.0.0",
+    "icon-gen": "^5.0.0",
+    "jimp": "^1.6.1",
+    "typescript": "^5.3.0",
+    "vite": "^5.0.0",
+    "vite-plugin-neutralino": "^1.0.0",
+    "resedit": "^2.0.3"
+  }
+}

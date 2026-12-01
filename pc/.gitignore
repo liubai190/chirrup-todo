@@ -1,0 +1,22 @@
+# 依赖
+node_modules/
+
+# 构建产物（vite + neu build 生成，不入库）
+dist/
+build/
+
+# Neutralino 运行时二进制（首次构建前跑 `npx neu update` 下载）
+bin/
+neutralinojs-*.zip
+
+# 热键扩展的编译产物（源码见 extensions/hotkey/hotkey.ahk，编译命令见 README）
+extensions/hotkey/hotkey-ext.exe
+extensions/hotkey/target/
+extensions/hotkey/Cargo.lock
+
+# 日志与系统杂项
+*.log
+*.exe
+.DS_Store
+Thumbs.db
+.claude/
