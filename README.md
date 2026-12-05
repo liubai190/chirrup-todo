@@ -168,11 +168,12 @@ keyPassword=******
 
 ## 下载
 
-已发布的安装包见 [Releases](https://github.com/liubai190/chirrup-todo/releases)：当前为 `v0.0.54`。
+已发布的安装包见 [Releases](https://github.com/liubai190/chirrup-todo/releases)：当前为 `v0.0.54`，一个 Release 里同时放两端。
 
-- 文件名：`chirrup-todo-0.0.54.apk`，直接装 `minSdk 26`（Android 8.0）及以上的机器
+- 手机端：`chirrup-todo-0.0.54.apk`，直接装 `minSdk 26`（Android 8.0）及以上的机器
+- 电脑端：`ChirrupTodo-1.2.0-win_x64.zip`，Windows 10/11 x64，解压后运行 `ChirrupTodo/ChirrupTodo-win_x64.exe`（依赖 WebView2）
 - 应用 ID 与 v0.0.17 一致，可直接覆盖升级，原有待办与配置保留
-- 仓库不存 APK（`.gitignore` 已排除），安装包只走 Release 附件，避免仓库膨胀
+- 仓库不存 APK / zip（`.gitignore` 已排除），安装包只走 Release 附件，避免仓库膨胀
 
 ## 后端字段约定
 
