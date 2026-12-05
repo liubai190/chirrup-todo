@@ -10,14 +10,24 @@
     <application
         android:name=".StickyNoteApplication"
         android:allowBackup="true"
-        android:icon="@mipmap/ic_launcher"
+        android:icon="@mipmap/ic_launcher_eink"
         android:label="@string/app_name"
-        android:roundIcon="@mipmap/ic_launcher_round"
+        android:roundIcon="@mipmap/ic_launcher_round_eink"
         android:supportsRtl="false"
         android:theme="@style/Theme.StickyNote">
+        <!-- 桌面入口直接挂在 MainActivity 上，不再用 activity-alias。
+             原因：alias 的启用状态是持久化的，一旦某台设备把它设成 DISABLED，
+             覆盖安装不会重置；上一版删掉 eink 别名后就出现过"桌面图标整个消失"。
+             MainActivity 从未被 setComponentEnabledSetting 动过，一定是启用的。
+             图标统一用白底那版：应用级 icon 决定卸载界面、文件管理器、多任务、
+             应用信息、启动画面，这些位置系统只认 android:icon，统一才不出岔子。
+             灰底那套（ic_launcher / ic_launcher_round）保留在 mipmap 里备查。 -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:icon="@mipmap/ic_launcher_eink"
+            android:label="@string/app_name"
+            android:roundIcon="@mipmap/ic_launcher_round_eink"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

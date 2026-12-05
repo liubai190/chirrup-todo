@@ -13,6 +13,9 @@ enum class AppRoute(
     val title: String,
 ) {
     TODOS("todos", "待办清单"),
+    // SETTINGS 不再是 NavHost 目的地：设置页已并入主页翻页器的第三页（0.0.54）。
+    // 留着这个枚举是因为外部入口（小组件、托盘、MainViewModel 的路由映射）还在用它：
+    // 跳转统一改成「回 TODOS + 把翻页器拨到第三页」，onPageEntered(SETTINGS) 仍会触发语音日志刷新。
     SETTINGS("settings", "设置中心"),
     API_SETTINGS("api_settings", "API 设置"),
     STYLE_SETTINGS("style_settings", "样式与字号"),

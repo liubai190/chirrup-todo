@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -116,7 +117,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -125,6 +125,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -137,6 +138,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.PathEffect
@@ -148,6 +152,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
@@ -160,6 +165,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
@@ -180,6 +186,7 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
 
 private val TodoPendingColor = Color(0xFF000000)
@@ -227,6 +234,7 @@ fun StickyNoteAppShell(
     uiState: AppUiState,
     onPageEntered: (String) -> Unit,
     onFilterChange: (TodoFilter) -> Unit,
+    settingsPageRequest: Int,
     onOpenQuickEditor: () -> Unit,
     onOpenTodo: (Todo) -> Unit,
     onDismissEditor: () -> Unit,
@@ -302,7 +310,12 @@ fun StickyNoteAppShell(
                         voiceState = voiceState,
                         voiceAmplitude = voiceAmplitude,
                         onFilterChange = onFilterChange,
-                        onOpenSettings = { navController.navigatePush(AppRoute.SETTINGS.route) },
+                        settingsPageRequest = settingsPageRequest,
+                        onSettingsPageEntered = { onPageEntered(AppRoute.SETTINGS.route) },
+                        onOpenDeviceSwitch = { navController.navigatePush(AppRoute.DEVICE_SWITCH.route) },
+                        onOpenApiSettings = { navController.navigatePush(AppRoute.API_SETTINGS.route) },
+                        onOpenStyleSettings = { navController.navigatePush(AppRoute.STYLE_SETTINGS.route) },
+                        onOpenAbout = { navController.navigatePush(AppRoute.ABOUT.route) },
                         onOpenQuickEditor = onOpenQuickEditor,
                         onOpenTodo = onOpenTodo,
                         onDismissEditor = onDismissEditor,
@@ -314,15 +327,6 @@ fun StickyNoteAppShell(
                         onVoiceRelease = onVoiceRelease,
                         onVoiceDismiss = onVoiceDismiss,
                         onVoiceSave = onVoiceSave,
-                    )
-                }
-                composable(AppRoute.SETTINGS.route) {
-                    SettingsPage(
-                        uiState = uiState,
-                        onOpenDeviceSwitch = { navController.navigatePush(AppRoute.DEVICE_SWITCH.route) },
-                        onOpenApiSettings = { navController.navigatePush(AppRoute.API_SETTINGS.route) },
-                        onOpenStyleSettings = { navController.navigatePush(AppRoute.STYLE_SETTINGS.route) },
-                        onOpenAbout = { navController.navigatePush(AppRoute.ABOUT.route) },
                     )
                 }
                 composable(AppRoute.API_SETTINGS.route) {
@@ -529,6 +533,49 @@ private fun Long?.toLastSyncLabel(): String {
         .format(LastSyncFormatter)
 }
 
+/**
+ * 下拉新建的手势接管：列表已经在顶部之后继续往下拽，累计距离超过阈值就触发一次新建。
+ * 只累计手指拖动（UserInput）产生的距离，松手后清零，避免惯性滑动误触发。
+ */
+private class PullToCreateConnection(
+    private val thresholdPx: Float,
+    private val enabled: () -> Boolean = { true },
+    private val onTrigger: () -> Unit,
+) : NestedScrollConnection {
+    private var pulled = 0f
+    private var fired = false
+
+    override fun onPostScroll(
+        consumed: Offset,
+        available: Offset,
+        source: NestedScrollSource,
+    ): Offset {
+        if (source != NestedScrollSource.UserInput) return Offset.Zero
+        if (!enabled()) {
+            pulled = 0f
+            return Offset.Zero
+        }
+        if (available.y > 0f) {
+            if (!fired) {
+                pulled += available.y
+                if (pulled >= thresholdPx) {
+                    fired = true
+                    onTrigger()
+                }
+            }
+        } else if (available.y < 0f) {
+            pulled = 0f
+        }
+        return Offset.Zero
+    }
+
+    override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
+        pulled = 0f
+        fired = false
+        return Velocity.Zero
+    }
+}
+
 @Composable
 private fun TodosPage(
     uiState: AppUiState,
@@ -536,7 +583,12 @@ private fun TodosPage(
     voiceState: VoiceUiState,
     voiceAmplitude: StateFlow<Float>,
     onFilterChange: (TodoFilter) -> Unit,
-    onOpenSettings: () -> Unit,
+    settingsPageRequest: Int,
+    onSettingsPageEntered: () -> Unit,
+    onOpenDeviceSwitch: () -> Unit,
+    onOpenApiSettings: () -> Unit,
+    onOpenStyleSettings: () -> Unit,
+    onOpenAbout: () -> Unit,
     onOpenQuickEditor: () -> Unit,
     onOpenTodo: (Todo) -> Unit,
     onDismissEditor: () -> Unit,
@@ -550,77 +602,99 @@ private fun TodosPage(
     onVoiceSave: (String) -> Unit,
 ) {
     var showEditDatePicker by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
-    // 三视图左右翻页：初始停在「未完成」，右滑到「全部」，左滑到「已完成」
-    val filterPages = remember { listOf(TodoFilter.ALL, TodoFilter.ACTIVE, TodoFilter.COMPLETED) }
-    val pagerState = rememberPagerState(initialPage = 1, pageCount = { filterPages.size })
+    // 三页从左到右：所有项（全部）→ 待办项（未完成）→ 设置中心。
+    // 设置在最后一页，左滑可进、右滑可回；页面本身不再有标题栏，靠翻页退回去。
+    // 停在「未完成」（第 1 页），左边是全部，右边是设置。
+    val filterPages = remember { listOf(TodoFilter.ALL, TodoFilter.ACTIVE) }
+    val settingsPageIndex = filterPages.size
+    val pagerState = rememberPagerState(initialPage = 1, pageCount = { filterPages.size + 1 })
 
     LaunchedEffect(pagerState.currentPage) {
-        onFilterChange(filterPages[pagerState.currentPage])
+        filterPages.getOrNull(pagerState.currentPage)?.let(onFilterChange)
+    }
+    // 翻到设置页才刷新一次语音日志摘要（原来靠进入 settings 路由触发）
+    val settingsEntered by rememberUpdatedState(onSettingsPageEntered)
+    LaunchedEffect(pagerState.settledPage) {
+        if (pagerState.settledPage == settingsPageIndex) settingsEntered()
+    }
+    // 外部（小组件、托盘菜单）要打开设置：把翻页器拨到最后一页
+    LaunchedEffect(settingsPageRequest) {
+        if (settingsPageRequest > 0) pagerState.animateScrollToPage(settingsPageIndex)
+    }
+
+    // 设置页没有标题栏了，实体返回键先退回待办，别一下把 App 关了
+    BackHandler(enabled = pagerState.settledPage == settingsPageIndex) {
+        scope.launch { pagerState.animateScrollToPage(settingsPageIndex - 1) }
+    }
+
+    // 下拉新建：列表已经在顶部还继续往下拽，累计超过 60dp 就打开新建。
+    // Material3 自带的下拉刷新阈值写死在 80dp，这里自己接管手势，方便单独调距离。
+    val pullThresholdPx = with(LocalDensity.current) { 60.dp.toPx() }
+    val openEditor by rememberUpdatedState(onOpenQuickEditor)
+    val pullToCreate = remember(pullThresholdPx) {
+        // 设置页不该被下拉新建抢手势
+        PullToCreateConnection(
+            thresholdPx = pullThresholdPx,
+            enabled = { pagerState.currentPage != settingsPageIndex },
+            onTrigger = { openEditor() },
+        )
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .statusBarsPadding(),
-    ) {
-    // 下拉手势改为新建待办，不再触发刷新，所以不显示刷新指示器
-    PullToRefreshBox(
-        isRefreshing = false,
-        onRefresh = onOpenQuickEditor,
-        indicator = {},
-        modifier = Modifier.fillMaxSize(),
+            .statusBarsPadding()
+            .nestedScroll(pullToCreate),
     ) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
         ) { page ->
+            if (page == settingsPageIndex) {
+                SettingsPage(
+                    uiState = uiState,
+                    onOpenDeviceSwitch = onOpenDeviceSwitch,
+                    onOpenApiSettings = onOpenApiSettings,
+                    onOpenStyleSettings = onOpenStyleSettings,
+                    onOpenAbout = onOpenAbout,
+                )
+                return@HorizontalPager
+            }
             val filter = filterPages[page]
             val pageTodos = remember(uiState.todos, filter) {
                 when (filter) {
-                    TodoFilter.ALL -> uiState.todos
-                    TodoFilter.ACTIVE -> uiState.todos.filter { !it.completed }
-                    TodoFilter.COMPLETED -> uiState.todos.filter { it.completed }
+                    // 全部页：未完成置顶，组内保持原有顺序（sortedBy 是稳定排序）
+                    TodoFilter.ALL -> uiState.todos.sortedBy { it.completed }
+                    else -> uiState.todos.filter { !it.completed }
                 }
             }
+            val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
             LazyColumn(
                 state = rememberLazyListState(),
-                // 长按列表空白处进入设置中心（普通点击不响应，滑动不受影响）
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        detectTapGestures(onLongPress = { onOpenSettings() })
-                    },
+                modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     start = 20.dp,
                     end = 20.dp,
                     top = 12.dp,
-                    // 底部留出一个语音按钮的高度，免得最后一条被压住
-                    bottom = 104.dp,
+                    // 只给系统手势条留位置，不再为长按或悬浮按钮预留空白
+                    bottom = bottomInset + 20.dp,
                 ),
             ) {
                 if (pageTodos.isEmpty()) {
+                    val ready = uiState.isCloudReady
                     item {
                         WhiteInfoCard(
-                            title = when (filter) {
-                                TodoFilter.ACTIVE ->
-                                    if (uiState.isCloudReady) "没有未完成的待办" else "请先完成平台配置"
-                                TodoFilter.COMPLETED -> "还没有已完成的待办"
-                                TodoFilter.ALL ->
-                                    if (uiState.isCloudReady) "还没有待办" else "请先完成平台配置"
+                            title = when {
+                                !ready -> "请先完成平台配置"
+                                filter == TodoFilter.ALL -> "还没有待办"
+                                else -> "没有未完成的待办"
                             },
-                            body = when (filter) {
-                                TodoFilter.ACTIVE -> if (uiState.isCloudReady) {
-                                    "下拉页面即可新建一条待办，长按页面空白处可进入设置中心。"
-                                } else {
-                                    "长按页面空白处进入设置中心，填写平台地址和 API 密钥后再选择设备。"
-                                }
-                                TodoFilter.COMPLETED -> "把待办勾选完成后会出现在这一页。"
-                                TodoFilter.ALL -> if (uiState.isCloudReady) {
-                                    "下拉页面即可新建一条待办，长按页面空白处可进入设置中心。"
-                                } else {
-                                    "长按页面空白处进入设置中心，填写平台地址和 API 密钥后再选择设备。"
-                                }
+                            body = if (ready) {
+                                "下拉页面即可新建一条待办，左滑进入设置中心。"
+                            } else {
+                                "左滑进入设置中心，填写平台地址和 API 密钥后再选择设备。"
                             },
                         )
                     }
@@ -648,25 +722,18 @@ private fun TodosPage(
                         )
                     }
                 }
-                // 列表底部永久占位：约半个待办卡片的高度，不画边框，
-                // 只在该页滚动到底部时露出，用于长按进入设置中心。
-                item(key = "blank-hold-spacer") {
-                    Spacer(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(26.dp),
-                    )
-                }
             }
         }
-        }
 
-        VoiceDock(
-            state = voiceState,
-            amplitude = voiceAmplitude,
-            onPress = onVoicePress,
-            onRelease = onVoiceRelease,
-        )
+        // 语音悬浮只在待办页出现，设置页不挂麦克风
+        if (pagerState.currentPage != settingsPageIndex) {
+            VoiceDock(
+                state = voiceState,
+                amplitude = voiceAmplitude,
+                onPress = onVoicePress,
+                onRelease = onVoiceRelease,
+            )
+        }
     }
 
     (voiceState as? VoiceUiState.Preview)?.let { preview ->
@@ -1289,18 +1356,14 @@ private fun SettingsPage(
     onOpenStyleSettings: () -> Unit,
     onOpenAbout: () -> Unit,
 ) {
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    // 不再套白卡片、不再有标题栏，四项直接落在页面背景上，字号顺势放大
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 20.dp, top = 4.dp, end = 20.dp, bottom = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(start = 20.dp, top = 6.dp, end = 20.dp, bottom = bottomInset + 24.dp),
     ) {
         item {
-            WhiteCard(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(24.dp),
-                shadowElevation = 4.dp,
-                innerPadding = PaddingValues(horizontal = 18.dp, vertical = 4.dp),
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
                 SettingsEntry(
                     icon = Icons.Rounded.Devices,
                     title = "设备切换",
@@ -1343,14 +1406,14 @@ private fun SettingsEntry(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(16.dp))
                 .clickable(onClick = onClick)
-                .padding(vertical = 12.dp),
+                .padding(vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)),
                 contentAlignment = Alignment.Center,
@@ -1364,29 +1427,29 @@ private fun SettingsEntry(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(start = 12.dp),
+                    .padding(start = 14.dp),
             ) {
-                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp, lineHeight = 24.sp),
+                    fontWeight = FontWeight.SemiBold,
+                    color = PanelTextPrimary,
+                )
                 Text(
                     text = subtitle,
-                    modifier = Modifier.padding(top = 3.dp),
+                    modifier = Modifier.padding(top = 4.dp),
                     color = PanelTextSecondary,
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
-                text = "进入",
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.labelLarge,
-            )
         }
         if (showDivider) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 52.dp)
+                    .padding(start = 58.dp)
                     .height(1.dp)
                     .background(PanelBorder),
             )

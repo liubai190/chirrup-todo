@@ -33,6 +33,8 @@ class MainActivity : ComponentActivity() {
 
     private val activityViewModel: MainViewModel by viewModels()
     private var intentVersion by mutableIntStateOf(0)
+    // 设置已并入主页面第三页，外部要「打开设置」时改成把翻页器拨过去
+    private var settingsPageRequest by mutableIntStateOf(0)
 
     /*
      * 外部进来要看什么，一律先落成状态再消费。
@@ -96,7 +98,12 @@ class MainActivity : ComponentActivity() {
                         }
 
                         is MainEvent.Navigate -> {
-                            navController.navigateTopLevel(event.route)
+                            if (event.route == AppRoute.SETTINGS.route) {
+                                navController.navigateTopLevel(AppRoute.TODOS.route)
+                                settingsPageRequest++
+                            } else {
+                                navController.navigateTopLevel(event.route)
+                            }
                         }
                     }
                 }
@@ -104,7 +111,8 @@ class MainActivity : ComponentActivity() {
 
             LaunchedEffect(currentIntentVersion, pendingSettings) {
                 if (pendingSettings) {
-                    navController.navigateTopLevel(AppRoute.SETTINGS.route)
+                    navController.navigateTopLevel(AppRoute.TODOS.route)
+                    settingsPageRequest++
                     pendingSettings = false
                 }
             }
@@ -134,6 +142,7 @@ class MainActivity : ComponentActivity() {
                     uiState = uiState,
                     onPageEntered = viewModel::onPageEntered,
                     onFilterChange = viewModel::updateFilter,
+                    settingsPageRequest = settingsPageRequest,
                     onOpenQuickEditor = viewModel::openQuickEditor,
                     onOpenTodo = viewModel::openTodoEditor,
                     onDismissEditor = viewModel::dismissTodoEditor,
