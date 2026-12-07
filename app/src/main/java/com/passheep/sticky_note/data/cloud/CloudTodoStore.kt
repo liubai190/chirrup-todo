@@ -8,7 +8,9 @@ import com.passheep.sticky_note.core.model.SyncState
 import com.passheep.sticky_note.core.model.Todo
 import com.passheep.sticky_note.core.model.TodoDraftInput
 import com.passheep.sticky_note.core.model.TodoStatus
+import com.passheep.sticky_note.core.dispatchers.ApplicationScope
 import com.passheep.sticky_note.core.settings.SettingsRepository
+import com.passheep.sticky_note.data.local.TodoSnapshotStore
 import com.passheep.sticky_note.data.network.ensureSuccess
 import com.passheep.sticky_note.data.network.requireData
 import com.passheep.sticky_note.data.remote.api.DeviceApiService
@@ -20,11 +22,13 @@ import com.passheep.sticky_note.data.remote.toEpochMillis
 import com.passheep.sticky_note.widget.WidgetUpdater
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -34,6 +38,8 @@ class CloudTodoStore @Inject constructor(
     private val deviceApiService: DeviceApiService,
     private val settingsRepository: SettingsRepository,
     private val widgetUpdater: WidgetUpdater,
+    private val snapshotStore: TodoSnapshotStore,
+    @ApplicationScope private val appScope: CoroutineScope,
 ) {
     private val todoMutex = Mutex()
     private val deviceMutex = Mutex()
@@ -43,6 +49,18 @@ class CloudTodoStore @Inject constructor(
 
     private val mutableDevices = MutableStateFlow<List<Device>>(emptyList())
     val devices: StateFlow<List<Device>> = mutableDevices.asStateFlow()
+
+    init {
+        // 冷启动先把上次成功的快照摆上来：网络还没回话的这几百毫秒里，
+        // 界面不至于先空一下再蹦出内容。联网成功后照常覆盖。
+        appScope.launch {
+            val snapshot = snapshotStore.load() ?: return@launch
+            if (mutableTodos.value.isEmpty()) {
+                mutableTodos.value = snapshot.todos
+                Log.d(TAG, "preload snapshot savedAt=${snapshot.savedAt} count=${snapshot.todos.size}")
+            }
+        }
+    }
 
     suspend fun clearCloudState() {
         mutableTodos.value = emptyList()
@@ -62,6 +80,7 @@ class CloudTodoStore @Inject constructor(
             val snapshotAt = System.currentTimeMillis()
             mutableTodos.value = todos
             settingsRepository.updateLastSyncAtMillis(snapshotAt)
+            snapshotStore.save(todos)
             widgetUpdater.refreshAll()
             Log.d(TAG, "refreshTodos success reason=$reason count=${todos.size}")
             todos
@@ -189,6 +208,7 @@ class CloudTodoStore @Inject constructor(
         val snapshotAt = System.currentTimeMillis()
         mutableTodos.value = todos
         settingsRepository.updateLastSyncAtMillis(snapshotAt)
+        snapshotStore.save(todos)
         widgetUpdater.refreshAll()
         Log.d(TAG, "refreshTodosLocked success reason=$reason count=${todos.size}")
         return todos

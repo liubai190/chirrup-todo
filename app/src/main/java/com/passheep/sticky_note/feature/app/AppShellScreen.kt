@@ -533,6 +533,51 @@ private fun Long?.toLastSyncLabel(): String {
         .format(LastSyncFormatter)
 }
 
+/** 底部离线提示上的时刻：只到分钟，省掉年份 */
+private val OfflineStampFormatter: DateTimeFormatter = DateTimeFormatter.ofPattern("MM-dd HH:mm")
+
+private fun Long?.toOfflineStampLabel(): String {
+    if (this == null) return "从未同步"
+    return Instant.ofEpochMilli(this)
+        .atZone(BeijingZoneId)
+        .toLocalDateTime()
+        .format(OfflineStampFormatter)
+}
+
+/**
+ * 离线提示：占语音波形那一格（左下、贴底）。
+ * 离线时录不了音，波形本来就不会出现，两者不会打架。
+ */
+@Composable
+private fun OfflineBadge(
+    lastSyncAtMillis: Long?,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .navigationBarsPadding()
+            .padding(start = 24.dp, end = 24.dp, bottom = 42.dp)
+            .clip(RoundedCornerShape(999.dp))
+            .background(PanelBackground)
+            .border(1.dp, PanelBorder, RoundedCornerShape(999.dp))
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(PanelTextSecondary),
+        )
+        Text(
+            text = "离线 · 上次同步 ${lastSyncAtMillis.toOfflineStampLabel()}",
+            modifier = Modifier.padding(start = 8.dp),
+            color = PanelTextSecondary,
+            style = MaterialTheme.typography.labelMedium,
+        )
+    }
+}
+
 /**
  * 下拉新建的手势接管：列表已经在顶部之后继续往下拽，累计距离超过阈值就触发一次新建。
  * 只累计手指拖动（UserInput）产生的距离，松手后清零，避免惯性滑动误触发。
@@ -602,6 +647,8 @@ private fun TodosPage(
     onVoiceSave: (String) -> Unit,
 ) {
     var showEditDatePicker by rememberSaveable { mutableStateOf(false) }
+    // 离线只读：点开的详情放在本地 state，不进编辑草稿，避免误以为能改
+    var readOnlyTodo by remember { mutableStateOf<Todo?>(null) }
     val scope = rememberCoroutineScope()
 
     // 三页从左到右：所有项（全部）→ 待办项（未完成）→ 设置中心。
@@ -633,11 +680,13 @@ private fun TodosPage(
     // Material3 自带的下拉刷新阈值写死在 80dp，这里自己接管手势，方便单独调距离。
     val pullThresholdPx = with(LocalDensity.current) { 60.dp.toPx() }
     val openEditor by rememberUpdatedState(onOpenQuickEditor)
+    // 离线只读时下拉不新建：remember 里的 lambda 读的是这个实时值，不能直接捕 uiState
+    val offlineNow by rememberUpdatedState(uiState.isOffline)
     val pullToCreate = remember(pullThresholdPx) {
-        // 设置页不该被下拉新建抢手势
+        // 设置页不该被下拉新建抢手势；离线也不该新建
         PullToCreateConnection(
             thresholdPx = pullThresholdPx,
-            enabled = { pagerState.currentPage != settingsPageIndex },
+            enabled = { pagerState.currentPage != settingsPageIndex && !offlineNow },
             onTrigger = { openEditor() },
         )
     }
@@ -684,17 +733,19 @@ private fun TodosPage(
             ) {
                 if (pageTodos.isEmpty()) {
                     val ready = uiState.isCloudReady
+                    val offline = uiState.isOffline
                     item {
                         WhiteInfoCard(
                             title = when {
+                                offline -> "离线，且这台设备没有本地快照"
                                 !ready -> "请先完成平台配置"
                                 filter == TodoFilter.ALL -> "还没有待办"
                                 else -> "没有未完成的待办"
                             },
-                            body = if (ready) {
-                                "下拉页面即可新建一条待办，左滑进入设置中心。"
-                            } else {
-                                "左滑进入设置中心，填写平台地址和 API 密钥后再选择设备。"
+                            body = when {
+                                offline -> "之前没在这个设备上成功同步过，联网后会自动拉取一次。"
+                                ready -> "下拉页面即可新建一条待办，左滑进入设置中心。"
+                                else -> "左滑进入设置中心，填写平台地址和 API 密钥后再选择设备。"
                             },
                         )
                     }
@@ -717,7 +768,9 @@ private fun TodosPage(
                                 bottomEnd = if (isLast) 20.dp else 0.dp,
                             ),
                             isLastRow = isLast,
+                            readOnly = uiState.isOffline,
                             onOpen = { onOpenTodo(todo) },
+                            onOpenReadOnly = { readOnlyTodo = todo },
                             onToggle = { onToggleTodo(todo) },
                         )
                     }
@@ -730,9 +783,17 @@ private fun TodosPage(
             VoiceDock(
                 state = voiceState,
                 amplitude = voiceAmplitude,
+                enabled = !uiState.isOffline,
                 onPress = onVoicePress,
                 onRelease = onVoiceRelease,
             )
+            // 离线提示占的就是语音波形那一格：离线时录不了音，两者不会同时出现
+            if (uiState.isOffline) {
+                OfflineBadge(
+                    lastSyncAtMillis = uiState.lastSyncAtMillis,
+                    modifier = Modifier.align(Alignment.BottomStart),
+                )
+            }
         }
     }
 
@@ -741,6 +802,13 @@ private fun TodosPage(
             preview = preview,
             onDismiss = onVoiceDismiss,
             onSave = onVoiceSave,
+        )
+    }
+
+    readOnlyTodo?.let { todo ->
+        TodoReadOnlySheet(
+            todo = todo,
+            onDismiss = { readOnlyTodo = null },
         )
     }
 
@@ -811,7 +879,9 @@ private fun CloudTodoCard(
     textSize: TodoTextSize,
     shape: RoundedCornerShape,
     isLastRow: Boolean,
+    readOnly: Boolean = false,
     onOpen: () -> Unit,
+    onOpenReadOnly: () -> Unit = {},
     onToggle: () -> Unit,
 ) {
     val titleColor = if (todo.completed) TodoCompletedColor else TodoPendingColor
@@ -849,7 +919,7 @@ private fun CloudTodoCard(
             .fillMaxWidth()
             .clip(shape)
             .background(PanelBackground)
-            .clickable(onClick = onOpen),
+            .clickable(onClick = if (readOnly) onOpenReadOnly else onOpen),
     ) {
         Row(
             modifier = Modifier
@@ -860,7 +930,8 @@ private fun CloudTodoCard(
             Box(
                 modifier = Modifier
                     .size(checkBoxTouchSize)
-                    .clickable(onClick = onToggle),
+                    // 离线只读：方框照常显示（还能看出完成状态），但点了不生效
+                    .clickable(enabled = !readOnly, onClick = onToggle),
                 contentAlignment = Alignment.Center,
             ) {
                 TodoCheckBox(
@@ -980,6 +1051,196 @@ private fun DashedHairline(
                 strokeWidth = size.height,
             )
             x += step
+        }
+    }
+}
+
+/**
+ * 离线只读详情：字段全给看，一个都不让改。
+ * 外壳跟编辑弹层一致（遮罩 + 底部滑入），内容全是文字，没有输入框也没有保存键。
+ */
+@Composable
+private fun TodoReadOnlySheet(
+    todo: Todo,
+    onDismiss: () -> Unit,
+) {
+    val visibility = remember { MutableTransitionState(false) }
+    LaunchedEffect(Unit) { visibility.targetState = true }
+    LaunchedEffect(visibility.currentState, visibility.isIdle) {
+        if (!visibility.currentState && visibility.isIdle) onDismiss()
+    }
+    val closeSheet: () -> Unit = { visibility.targetState = false }
+    BackHandler(enabled = true) { closeSheet() }
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visibleState = visibility,
+            enter = fadeIn(animationSpec = tween(160)),
+            exit = fadeOut(animationSpec = tween(140)),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.32f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = closeSheet,
+                    ),
+            )
+        }
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.navigationBars),
+        ) {
+            AnimatedVisibility(
+                visibleState = visibility,
+                modifier = Modifier.align(Alignment.BottomCenter),
+                enter = slideInVertically(
+                    initialOffsetY = { height -> height },
+                    animationSpec = spring(dampingRatio = 0.92f, stiffness = 360f),
+                ),
+                exit = slideOutVertically(
+                    targetOffsetY = { height -> height },
+                    animationSpec = spring(dampingRatio = 1f, stiffness = 520f),
+                ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                        .background(PanelBackground)
+                        .padding(horizontal = 20.dp)
+                        .padding(top = 12.dp, bottom = 20.dp)
+                        .heightIn(max = maxHeight * 0.86f)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterHorizontally)
+                            .width(36.dp)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(Color(0xFFD1D5DB)),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "待办详情",
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = PanelTextPrimary,
+                        )
+                        Text(
+                            text = "离线只读",
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(PanelBorder.copy(alpha = 0.5f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                            color = PanelTextSecondary,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+
+                    Text(
+                        text = todo.title,
+                        modifier = Modifier.padding(top = 18.dp),
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (todo.completed) TodoCompletedColor else TodoPendingColor,
+                        textDecoration = if (todo.completed) TextDecoration.LineThrough else TextDecoration.None,
+                    )
+
+                    if (todo.description.isNotBlank()) {
+                        Text(
+                            text = todo.description,
+                            modifier = Modifier.padding(top = 10.dp),
+                            color = PanelTextSecondary,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+
+                    Column(modifier = Modifier.padding(top = 18.dp)) {
+                        ReadOnlyRow("状态", if (todo.completed) "已完成" else "未完成")
+                        ReadOnlyRow("截止", todo.dueDateTimeLabel().ifBlank { "不设置" })
+                        ReadOnlyRow("重复", todo.repeatSummaryLabel() ?: "不重复")
+                        ReadOnlyRow("优先级", todo.priority.toPriorityLabel())
+                        ReadOnlyRow(
+                            label = "设备",
+                            value = todo.deviceName?.takeIf { it.isNotBlank() }
+                                ?: todo.deviceId.orEmpty().ifBlank { "未知" },
+                        )
+                        ReadOnlyRow("创建", todo.createdAt.takeIf { it > 0 }?.toLastSyncLabel() ?: "未知")
+                        ReadOnlyRow(
+                            label = "更新",
+                            value = todo.localUpdatedAt.takeIf { it > 0 }?.toLastSyncLabel() ?: "未知",
+                            showDivider = false,
+                        )
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 22.dp)
+                            .height(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.primary)
+                            .clickable(onClick = closeSheet),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "关闭",
+                            color = Color.White,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReadOnlyRow(
+    label: String,
+    value: String,
+    showDivider: Boolean = true,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                modifier = Modifier.width(64.dp),
+                color = PanelTextSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Text(
+                text = value,
+                modifier = Modifier.weight(1f),
+                color = PanelTextPrimary,
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        }
+        if (showDivider) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(PanelBorder),
+            )
         }
     }
 }
@@ -2479,6 +2740,7 @@ private fun Int.toWeekdayLabel(): String = when (this) {
 private fun VoiceDock(
     state: VoiceUiState,
     amplitude: StateFlow<Float>,
+    enabled: Boolean = true,
     onPress: () -> Unit,
     onRelease: () -> Unit,
 ) {
@@ -2513,6 +2775,7 @@ private fun VoiceDock(
         }
         VoiceButton(
             state = state,
+            enabled = enabled,
             modifier = Modifier.align(Alignment.BottomEnd),
             onPress = {
                 val granted = ContextCompat.checkSelfPermission(
@@ -2526,6 +2789,9 @@ private fun VoiceDock(
                 }
             },
             onRelease = onRelease,
+            onDisabledTap = {
+                Toast.makeText(context, "离线状态，语音整理用不了", Toast.LENGTH_SHORT).show()
+            },
         )
     }
 }
@@ -2534,11 +2800,16 @@ private fun VoiceDock(
 private fun VoiceButton(
     state: VoiceUiState,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     onPress: () -> Unit,
     onRelease: () -> Unit,
+    onDisabledTap: () -> Unit = {},
 ) {
     val recording = state is VoiceUiState.Recording
     val busy = state is VoiceUiState.Transcribing
+    // 正在录音时即使被禁用也照常收尾：不然手指松开了，状态会卡在录音上
+    val interactive = enabled || recording
+    val micTint = if (enabled) PanelTextPrimary else PanelTextSecondary
     val accent = Color(0xFFE5484D)
     val transition = rememberInfiniteTransition(label = "voice-pulse")
     val ringScale by transition.animateFloat(
@@ -2572,8 +2843,12 @@ private fun VoiceButton(
                 .border(1.dp, if (recording) accent else PanelBorder, CircleShape)
                 // 按住说话：下去就开录，松手就收。滑出去了（tryAwaitRelease 返回 false）
                 // 也照收不误，否则状态会卡在录音上。
-                .pointerInput(busy) {
+                .pointerInput(busy, enabled) {
                     if (busy) return@pointerInput
+                    if (!enabled && !recording) {
+                        detectTapGestures(onTap = { onDisabledTap() })
+                        return@pointerInput
+                    }
                     detectTapGestures(
                         onPress = {
                             onPress()
@@ -2600,8 +2875,8 @@ private fun VoiceButton(
 
                 else -> Icon(
                     imageVector = Icons.Rounded.Mic,
-                    contentDescription = "语音新建待办",
-                    tint = PanelTextPrimary,
+                    contentDescription = if (enabled) "语音新建待办" else "离线，语音不可用",
+                    tint = micTint,
                     modifier = Modifier.size(30.dp),
                 )
             }

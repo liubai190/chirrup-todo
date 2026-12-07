@@ -73,6 +73,8 @@ data class AppUiState(
     val isRefreshingDevices: Boolean = false,
     val isTestingConnection: Boolean = false,
     val editDraft: TodoEditDraft? = null,
+    /** 离线只读：列表来自上次成功同步的快照，能看不能改 */
+    val isOffline: Boolean = false,
 ) {
     val filteredTodos: List<Todo>
         get() = when (todoFilter) {

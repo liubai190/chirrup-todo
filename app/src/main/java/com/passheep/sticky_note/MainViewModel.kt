@@ -13,6 +13,7 @@ import com.passheep.sticky_note.core.settings.SettingsRepository
 import com.passheep.sticky_note.core.settings.ThemeMode
 import com.passheep.sticky_note.core.settings.TodoTextSize
 import com.passheep.sticky_note.data.cloud.CloudTodoStore
+import com.passheep.sticky_note.data.network.NetworkMonitor
 import com.passheep.sticky_note.data.remote.DeepSeekClient
 import com.passheep.sticky_note.data.sync.SyncScheduler
 import com.passheep.sticky_note.feature.app.AppRoute
@@ -61,6 +62,7 @@ class MainViewModel @Inject constructor(
     private val syncScheduler: SyncScheduler,
     private val widgetUpdater: WidgetUpdater,
     private val deepSeekClient: DeepSeekClient,
+    private val networkMonitor: NetworkMonitor,
     @ApplicationContext private val appContext: Context,
 ) : ViewModel() {
 
@@ -69,6 +71,18 @@ class MainViewModel @Inject constructor(
     private val refreshingTodos = MutableStateFlow(false)
     private val refreshingDevices = MutableStateFlow(false)
     private val testingConnection = MutableStateFlow(false)
+
+    /**
+     * 最近一次拉取是否失败。断网和「服务器挂了」都算，因为两种情况下都写不进去，
+     * 都该切只读。网络通了但服务器 500 的时候，光看 ConnectivityManager 是看不出来的。
+     */
+    private val cloudUnreachable = MutableStateFlow(false)
+
+    /**
+     * 连续失败次数。网络本身是通的、只是这一下发请求失败了，先不当离线处理——
+     * 偶发抖动一次就把界面切成点不动的只读，比漏判更烦人。连挂两次才认。
+     */
+    private var consecutiveFailures = 0
 
     // ---- 语音输入 ----
     private val voiceRecorder = VoiceRecorder()
@@ -159,11 +173,49 @@ class MainViewModel @Inject constructor(
             )
         }
 
-    val uiState: StateFlow<AppUiState> = combinedState.stateIn(
-        scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = AppUiState(),
-    )
+    /** 只读模式：平台已配置，但网断了，或最近一次拉取失败 */
+    private val offlineState: Flow<Boolean> = combine(
+        settingsRepository.settings,
+        networkMonitor.isOnline,
+        cloudUnreachable,
+    ) { settings, online, unreachable ->
+        // 没配平台不算离线，那是「未配置」，界面上另有引导文案
+        settings.platformEnabled &&
+            settings.platformUrl.isNotBlank() &&
+            settings.apiKey.isNotBlank() &&
+            (!online || unreachable)
+    }
+
+    val uiState: StateFlow<AppUiState> = combinedState
+        .combine(offlineState) { state, offline -> state.copy(isOffline = offline) }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000),
+            initialValue = AppUiState(),
+        )
+
+    /** 断网期间不空刷：等网真回来了才补一次拉取，别在离线时反复打请求 */
+    private var networkWasOffline = false
+
+    init {
+        viewModelScope.launch {
+            networkMonitor.isOnline.collect { online ->
+                if (!online) {
+                    networkWasOffline = true
+                    return@collect
+                }
+                if (!networkWasOffline) return@collect
+                networkWasOffline = false
+                if (settingsRepository.settings.first().hasCloudConfig()) {
+                    refreshTodosInternal(
+                        reason = "network_restored",
+                        showConfigToast = false,
+                        showFailureToast = false,
+                    )
+                }
+            }
+        }
+    }
 
     fun onPageEntered(route: String) {
         Log.d(TAG, "onPageEntered route=$route")
@@ -723,11 +775,22 @@ class MainViewModel @Inject constructor(
             return
         }
         refreshingTodos.value = true
-        runCatching { cloudTodoStore.refreshTodos(reason = reason, clearOnFailure = true) }
+        // 失败不清理已有列表：界面要留着上次的快照，切成只读给用户看，
+        // 而不是把列表刷成空白再弹一句"同步失败"。
+        runCatching { cloudTodoStore.refreshTodos(reason = reason, clearOnFailure = false) }
+            .onSuccess {
+                consecutiveFailures = 0
+                cloudUnreachable.value = false
+            }
             .onFailure { error ->
                 Log.e(TAG, "refreshTodosInternal failed reason=$reason", error)
+                consecutiveFailures++
+                // 断网是确凿的，立刻切；网通但请求失败，给一次机会，连挂两次才认
+                if (!networkMonitor.isOnline.value || consecutiveFailures >= 2) {
+                    cloudUnreachable.value = true
+                }
                 if (showFailureToast) {
-                    emitToast(error.toUserMessage("同步失败，请检查网络或密钥"))
+                    emitToast(error.toUserMessage("同步失败，已转为离线只读"))
                 }
             }
         refreshingTodos.value = false
@@ -747,7 +810,7 @@ class MainViewModel @Inject constructor(
             return
         }
         refreshingDevices.value = true
-        runCatching { cloudTodoStore.refreshDevices(reason = reason, clearOnFailure = true) }
+        runCatching { cloudTodoStore.refreshDevices(reason = reason, clearOnFailure = false) }
             .onSuccess { devices ->
                 persistSelectedDeviceAlias(settings.selectedDeviceId, devices)
             }

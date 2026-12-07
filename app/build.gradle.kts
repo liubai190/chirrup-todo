@@ -38,8 +38,8 @@ android {
         applicationId = "com.passheep.sticky_note"
         minSdk = 26
         targetSdk = 35
-        versionCode = 54
-        versionName = "0.0.54"
+        versionCode = 55
+        versionName = "0.0.55"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
