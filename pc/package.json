@@ -1,6 +1,6 @@
 {
   "name": "chirrup-todo-pc",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "极雀待办 · 电脑版（Windows 客户端）",
   "scripts": {
     "dev": "vite",

@@ -19,7 +19,7 @@
 | 底包版本 | **v0.0.17**，tag `v0.0.17`，commit `49179a7`（2026-04-28） |
 | 开源协议 | MIT，见 [LICENSE](./LICENSE)，保留原作者版权声明 |
 | 本项目作者 | Bai |
-| 当前版本 | 0.0.55 |
+| 当前版本 | 0.0.56 |
 
 几点说明，避免混淆：
 
@@ -27,7 +27,7 @@
 - 应用 ID 仍是 `com.passheep.sticky_note`，为的是能在已装 v0.0.17 的设备上直接覆盖升级；只替换了应用显示名称、图标与界面，包名和 `namespace` 没有动。
 - 下面「改动清单」里的内容由本项目作者完成，不属于上游。
 
-## 改动清单（v0.0.17 → 0.0.55）
+## 改动清单（v0.0.17 → 0.0.56）
 
 ### 界面与交互
 
@@ -93,6 +93,14 @@
 - 设置改为二级菜单，一级四项：**设备切换 / API 设置 / 样式与字号 / 关于软件**。
 - 「API 设置」把设备接口（平台地址、密钥、同步周期、测试连接）与语音识别（DeepSeek 密钥、极速版、留存语料）收在一页。
 - 「关于软件」分三块：版本 / 作者 / 项目页（GitHub，跳本仓库）；原软件 / 原作者 / 原项目（GitHub，跳上游）；相关链接（极趣云平台、极趣科技-Wiki）。版本号改读 `PackageInfo`，不再写死。
+
+### 内部整理（v0.0.56，无功能变化）
+
+- `AppShellScreen.kt` 从 **2991 行**拆成同 package 的 11 个文件：`AppShellScreen` 252 / `TodosPage` 586 / `TodoSheets` 636 / `SettingsPages` 333 / `VoicePanel` 333 / `DeviceSwitchPage` 186 / `PickerField` 183 / `TodoFormat` 134 等。
+- 删掉整层 `data/local/`（Room 数据库、DAO、Entity、`Converters`、`DatabaseModule`）与 `SyncQueue` / `Device` 系列仓储。云端同步早就是唯一路径，这套本地库建了不用，一直空转。
+- 删掉 Glance 桌面小组件（`StickyNoteGlanceWidget` / `StickyNoteWidgetActions`），与上面一套去掉的 Room 依赖同步移除。
+- 新增 `TodoFormatTest` 单测；新增 `tools/`：图标生成、DeepSeek 契约同步（`_sync_deepseek.py` 写 `>>> GEN` 标记段）、PC 副本一致性校验。
+- 合计 54 个文件、+3347 / −4883 行。**界面、交互、网络行为与本版 0.0.55 完全一致**，可原地覆盖升级。
 
 ## 界面预览
 
@@ -178,10 +186,10 @@ keyPassword=******
 
 ## 下载
 
-已发布的安装包见 [Releases](https://github.com/liubai190/chirrup-todo/releases)：当前为 `v0.0.55`，一个 Release 里同时放两端。
+已发布的安装包见 [Releases](https://github.com/liubai190/chirrup-todo/releases)：当前为 `v0.0.56`，一个 Release 里同时放两端。
 
-- 手机端：`chirrup-todo-0.0.55.apk`，直接装 `minSdk 26`（Android 8.0）及以上的机器
-- 电脑端：`ChirrupTodo-1.2.0-win_x64.zip`，Windows 10/11 x64，解压后运行 `ChirrupTodo/ChirrupTodo-win_x64.exe`（依赖 WebView2）
+- 手机端：`chirrup-todo-0.0.56.apk`，直接装 `minSdk 26`（Android 8.0）及以上的机器
+- 电脑端：`ChirrupTodo-1.2.1-win_x64.zip`，Windows 10/11 x64，解压后运行 `ChirrupTodo/ChirrupTodo-win_x64.exe`（依赖 WebView2）
 - 应用 ID 与 v0.0.17 一致，可直接覆盖升级，原有待办与配置保留
 - 仓库不存 APK / zip（`.gitignore` 已排除），安装包只走 Release 附件，避免仓库膨胀
 
