@@ -53,7 +53,7 @@ d.rounded_rectangle(
     radius=u(12),
     fill=SCREEN_BG,
     outline=BLACK,
-    width=u(5),
+    width=u(10),   # 与手机端一致：屏幕描边 = 机身描边 10
 )
 
 # ---- 屏内两行待办 ----

@@ -5,9 +5,11 @@
  * WebView2 里的页面能直接跨域打过去，不用绕本地代理。
  */
 
+// >>> GEN deepseek-contract urls   由 _sync_deepseek.py 生成，别手改
 const ASR_URL = 'https://api.deepseek.com/v1/tools/asr';
 const CHAT_URL = 'https://api.deepseek.com/chat/completions';
 const BALANCE_URL = 'https://api.deepseek.com/user/balance';
+// <<< GEN deepseek-contract urls
 
 export interface KeyStatus {
   ok: boolean;
@@ -135,9 +137,11 @@ export async function polish(rawKey: string, raw: string): Promise<PolishResult>
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
+          // >>> GEN deepseek-contract chat-params   由 _sync_deepseek.py 生成，别手改
           model: 'deepseek-chat',
           temperature: 0.2,
           max_tokens: 80,
+          // <<< GEN deepseek-contract chat-params
           stream: false,
           messages: [
             { role: 'system', content: SYSTEM_PROMPT },
@@ -171,6 +175,7 @@ export function sanitizeTitle(source: string): string {
   return text.replace(/^["'“”「」\s]+|["'“”「」。.\s]+$/g, '');
 }
 
+// >>> GEN deepseek-contract system-prompt   由 _sync_deepseek.py 生成，别手改
 const SYSTEM_PROMPT = `你把用户口述的一句话改写成一条待办标题。只输出标题本身。
 
 规则：
@@ -192,3 +197,4 @@ const SYSTEM_PROMPT = `你把用户口述的一句话改写成一条待办标题
 
 输入：嗯我想想啊就是那个把钢笔拿回来交到办公室去
 输出：把钢笔拿回来交到办公室`;
+// <<< GEN deepseek-contract system-prompt

@@ -38,6 +38,17 @@ export interface TodoMutationPayload {
   priority: number;
 }
 
+/**
+ * 电脑端在云端是**它自己的一个虚拟设备**，它的 deviceId 就是这个 MAC 地址。
+ *
+ * 和手机端不是一回事：手机端的 deviceId 是从 /open/v1/devices 拉到的真设备（墨水屏那块）。
+ * /open/v1/devices 只返回 deviceId / alias / board，不返回 MAC，所以电脑端没法反查真设备，
+ * 只能自成一档。别为了「两端一致」把它换成手机端选的 deviceId，那会写到墨水屏设备的待办里去。
+ */
+export function pcDeviceId(config: Config): string {
+  return config.mac_address;
+}
+
 function createAbortError(): Error {
   const error = new Error('请求已取消');
   error.name = 'AbortError';
@@ -125,7 +136,7 @@ async function request<T>(
 export function fetchTodos(config: Config, options?: RequestOptions): Promise<Todo[]> {
   const params = new URLSearchParams({
     status: '0',
-    deviceId: config.mac_address
+    deviceId: pcDeviceId(config)
   });
   return request<Todo[]>('GET', `/open/v1/todos?${params.toString()}`, undefined, config, options);
 }
@@ -142,7 +153,7 @@ export function createTodo(
     dueTime: payload.dueTime,
     repeatType: 'none',
     priority: payload.priority,
-    deviceId: config.mac_address
+    deviceId: pcDeviceId(config)
   };
   return request<void>('POST', '/open/v1/todos', body, config, options);
 }

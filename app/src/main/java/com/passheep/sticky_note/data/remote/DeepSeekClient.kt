@@ -152,9 +152,11 @@ class DeepSeekClient @Inject constructor() {
 
     private fun requestPolish(apiKey: String, raw: String): String {
         val body = buildJsonObject {
+            // >>> GEN deepseek-contract chat-params   由 _sync_deepseek.py 生成，别手改
             put("model", "deepseek-chat")
             put("temperature", 0.2)
             put("max_tokens", 80)
+            // <<< GEN deepseek-contract chat-params
             put("stream", false)
             put(
                 "messages",
@@ -219,10 +221,13 @@ class DeepSeekClient @Inject constructor() {
     }
 
     private companion object {
+        // >>> GEN deepseek-contract urls   由 _sync_deepseek.py 生成，别手改
         const val ASR_URL = "https://api.deepseek.com/v1/tools/asr"
         const val CHAT_URL = "https://api.deepseek.com/chat/completions"
         const val BALANCE_URL = "https://api.deepseek.com/user/balance"
+        // <<< GEN deepseek-contract urls
 
+        // >>> GEN deepseek-contract system-prompt   由 _sync_deepseek.py 生成，别手改
         val SYSTEM_PROMPT = """
             你把用户口述的一句话改写成一条待办标题。只输出标题本身。
 
@@ -246,5 +251,6 @@ class DeepSeekClient @Inject constructor() {
             输入：嗯我想想啊就是那个把钢笔拿回来交到办公室去
             输出：把钢笔拿回来交到办公室
         """.trimIndent()
+        // <<< GEN deepseek-contract system-prompt
     }
 }

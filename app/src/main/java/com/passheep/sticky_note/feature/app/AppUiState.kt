@@ -59,12 +59,15 @@ data class AppUiState(
     val widgetTransparency: Float = 0.18f,
     val widgetColorfulTextEnabled: Boolean = true,
     val todoTextSize: TodoTextSize = TodoTextSize.AUTO,
-    val autoFocusCreateTitle: Boolean = false,
+    // 下面几项真实默认值在 AppSettings / DataStoreSettingsRepository 里，
+    // 这里只是占位（MainViewModel 每次都从 settings 投影过来），占位值必须跟真实默认值写成一样，
+    // 否则后来的人照这里抄，就把两端口径又岔开了。
+    val autoFocusCreateTitle: Boolean = true,
     val deepseekApiKey: String = "",
     val deepseekTesting: Boolean = false,
     val deepseekTestMessage: String? = null,
     val deepseekTestOk: Boolean = false,
-    val voiceFastMode: Boolean = false,
+    val voiceFastMode: Boolean = true,
     val voiceLogEnabled: Boolean = true,
     val todos: List<Todo> = emptyList(),
     val devices: List<Device> = emptyList(),

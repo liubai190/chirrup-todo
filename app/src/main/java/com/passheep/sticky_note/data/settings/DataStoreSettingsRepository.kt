@@ -41,7 +41,8 @@ class DataStoreSettingsRepository @Inject constructor(
             todoTextSize = preferences[PreferenceKeys.TodoTextSize].toTodoTextSize(),
             autoFocusCreateTitle = preferences[PreferenceKeys.AutoFocusCreateTitle] ?: true,
             deepseekApiKey = preferences[PreferenceKeys.DeepseekApiKey].orEmpty(),
-            voiceFastMode = preferences[PreferenceKeys.VoiceFastMode] ?: false,
+            // 缺键按开：老用户没动过这一项，升级后直接进极速模式，跟电脑端同一口径
+            voiceFastMode = preferences[PreferenceKeys.VoiceFastMode] ?: true,
             voiceLogEnabled = preferences[PreferenceKeys.VoiceLogEnabled] ?: true,
             defaultPushType = preferences[PreferenceKeys.DefaultPushType].toPushType(),
             defaultPushPageId = preferences[PreferenceKeys.DefaultPushPageId] ?: 1,

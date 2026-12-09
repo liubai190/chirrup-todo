@@ -24,7 +24,8 @@ import kotlinx.serialization.json.Json
  * 待办离线快照：最后一次拉取成功的整份列表落盘，冷启动或断网时先拿它把界面填上。
  *
  * 只读用途。写入路径是 AtomicFile（先写 .bak 再改名），写到一半断电也不会把旧快照弄坏。
- * 不碰 Room：todos 表是 SyncManager 的同步队列语义，混进去会把 remoteId 唯一约束搅乱。
+ * 当初另开文件而不是进 Room：todos 表是同步队列语义（remoteId 唯一约束、pendingAction 字段），
+ * 混进去会搅乱约束。那条队列 2026-12-08 已整条删掉，快照继续走文件，理由不变——这应用没有本地库。
  */
 @Singleton
 class TodoSnapshotStore @Inject constructor(

@@ -94,11 +94,9 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons)
     implementation(libs.androidx.datastore.preferences)
-    implementation(libs.androidx.room.runtime)
-    implementation(libs.androidx.room.ktx)
+    // Room 与 Glance 随同步队列 / Glance 小组件一起删掉了（2026-12-08）：
+    // 桌面上跑的是 RemoteViews 那套，Room 那条链路从来没人进过。留在这里只会让下一个人以为还有本地库。
     implementation(libs.androidx.work.runtime.ktx)
-    implementation(libs.androidx.glance.appwidget)
-    implementation(libs.androidx.glance.material3)
     implementation(libs.hilt.android)
     implementation(libs.androidx.hilt.navigation.compose)
     implementation(libs.okhttp)
@@ -109,7 +107,9 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.google.material)
     ksp(libs.hilt.compiler)
-    ksp(libs.androidx.room.compiler)
+
+    // 第一批单测：TodoFormat 的日期换算与文案拼装（2026-12-08）
+    testImplementation(libs.junit)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)

@@ -22,7 +22,8 @@ data class AppSettings(
     // 语音输入：DeepSeek 密钥单独一份，和接入平台的密钥互不相干
     val deepseekApiKey: String = "",
     // 极速版：说完直接进待办，不弹确认面板
-    val voiceFastMode: Boolean = false,
+    // 默认开，与电脑端 voice_fast_mode 一致（电脑端缺字段也按开）。两端同名字段不许各有各的默认值
+    val voiceFastMode: Boolean = true,
     // 测试版语料收集：把录音和转写结果留在本机，攒够了一键导出
     val voiceLogEnabled: Boolean = true,
 )
